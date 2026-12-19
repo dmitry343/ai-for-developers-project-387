@@ -1,0 +1,32 @@
+/* The single Nuxt UI theme (docs/adr/0003-nuxt-ui-for-frontend.md); colors are chosen in app.config.ts. */
+@import 'tailwindcss';
+@import '@nuxt/ui';
+
+/* Nuxt UI derives every radius from one variable; controls get 8px and cards 12px instead. */
+@theme {
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+}
+
+/* Primary is near-black, near-white in the dark theme, instead of a shade of the palette. */
+:root {
+  --ui-primary: var(--ui-color-neutral-900);
+}
+
+.dark {
+  --ui-primary: var(--ui-color-neutral-100);
+}
+
+/*
+ * One blue focus ring for every control. Nuxt UI paints focus with the component color
+ * (outline or ring, near-black here); unlayered rules win over its layered utilities.
+ */
+:focus-visible {
+  outline-color: var(--color-blue-600);
+  --tw-ring-color: var(--color-blue-600);
+}
+
+.dark :focus-visible {
+  outline-color: var(--color-blue-400);
+  --tw-ring-color: var(--color-blue-400);
+}

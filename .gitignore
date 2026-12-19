@@ -1,0 +1,10 @@
+# Repository-wide rules against committing secrets; backend/ and frontend/ keep their own .gitignore files.
+
+# Environment files with real values, at any depth. Safe templates without secrets stay committable.
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Personal Claude Code settings; the shared .claude/settings.json is committed.
+.claude/settings.local.json

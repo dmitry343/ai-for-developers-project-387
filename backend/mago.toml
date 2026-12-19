@@ -1,0 +1,26 @@
+# Mago: PHP linter and static analyzer. Pint stays the only PHP formatter, so `mago fmt` is not used.
+# https://mago.carthage.software/1.63.2/en/guide/configuration
+# Exact version: Mago reports a mismatch when another binary (for example one installed by mise) reads this file.
+version = "1.63.2"
+# Lowest PHP version allowed by composer.json ("php": "^8.3").
+php-version = "8.3"
+
+[source]
+paths = ["app", "bootstrap", "config", "database", "routes", "tests"]
+# Parsed for symbols and types only, never linted or analyzed.
+includes = ["vendor"]
+# Framework-generated caches.
+excludes = ["bootstrap/cache/**"]
+
+[linter]
+integrations = ["laravel", "pest", "phpunit"]
+# Every reported issue fails the run: notes and help are not advisory here.
+minimum-fail-level = "note"
+
+[linter.rules]
+# Laravel config files read `env('KEY', 'default')`; naming the second argument in every
+# entry would make them diverge from the framework skeleton without adding clarity.
+literal-named-argument = { exclude = ["config/"] }
+
+[analyzer]
+minimum-fail-level = "note"

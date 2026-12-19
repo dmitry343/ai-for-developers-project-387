@@ -1,0 +1,14 @@
+{
+  // Playwright tests and config run in Node, outside Nuxt, so `nuxt typecheck` does not cover them.
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2023", "DOM"],
+    "types": ["node"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true
+  },
+  "include": ["e2e/**/*.ts", "playwright.config.ts"]
+}
