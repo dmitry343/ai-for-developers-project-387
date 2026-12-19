@@ -1,0 +1,18 @@
+{
+  "name": "api",
+  "private": true,
+  "type": "module",
+  "description": "TypeSpec contract of the call calendar API: the single source for openapi.yaml and the frontend SDK",
+  "scripts": {
+    "build": "tsp compile .",
+    "watch": "tsp compile . --watch",
+    "format": "tsp format \"**/*.tsp\"",
+    "format:check": "tsp format --check \"**/*.tsp\""
+  },
+  "devDependencies": {
+    "@typespec/compiler": "1.18.0",
+    "@typespec/http": "1.18.0",
+    "@typespec/openapi": "1.18.0",
+    "@typespec/openapi3": "1.18.0"
+  }
+}

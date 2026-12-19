@@ -1,0 +1,99 @@
+# Runs `mise run check` and the frontend build on Linux; the job `docker` builds the Docker image and tests it.
+# The list of checks lives only in mise.toml (`mise run check`); this workflow installs the environment and calls it.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# Read-only token: the workflow only checks out code and downloads tools.
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request cancels the run still in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # mise installs tools only from the URLs and checksums recorded in mise.lock.
+      MISE_LOCKED: 1
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Installs mise itself and every tool from mise.toml: node, npm, pitchfork, vacuum, hk.
+      - name: Setup mise
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: 2026.12.3
+
+      # PHP and Composer are not mise tools: their verified versions are in [vars] of mise.toml.
+      - name: Read pinned PHP and Composer versions
+        id: versions
+        run: |
+          php="$(mise config get -f mise.toml vars.php)"
+          composer="$(mise config get -f mise.toml vars.composer)"
+          echo "php=${php%.*}" >> "$GITHUB_OUTPUT"
+          echo "composer=$composer" >> "$GITHUB_OUTPUT"
+
+      # setup-php accepts only major.minor for PHP and installs its latest patch;
+      # `mise run check:env` then fails on a major.minor mismatch and warns on a patch difference.
+      - name: Setup PHP and Composer
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ steps.versions.outputs.php }}
+          tools: composer:${{ steps.versions.outputs.composer }}
+          # Required by composer.lock (`composer check-platform-reqs --lock`), plus SQLite for migrations and tests.
+          extensions: ctype, dom, fileinfo, iconv, mbstring, openssl, pdo_sqlite, sqlite3, tokenizer, xml, xmlwriter
+          coverage: none
+        env:
+          # setup-php reads fail-fast from env, not from `with`: a tool or extension that fails to set up fails the step.
+          fail-fast: true
+
+      - name: Install dependencies
+        run: mise run setup
+
+      - name: Run checks
+        run: mise run check
+
+      - name: Build frontend
+        run: mise run build
+
+  # The Docker image (docs/adr/0004-spa-frontend-single-frankenphp-process.md) and the same Playwright suite
+  # against a fresh container (docs/adr/0005-e2e-local-stack-in-check-docker-in-ci.md). Needs no PHP:
+  # Composer and the SPA build run inside the image build.
+  docker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      MISE_LOCKED: 1
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Node for Playwright and the smoke script's JSON checks.
+      - name: Setup mise
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: 2026.12.3
+
+      # Playwright and Chromium (with system libraries in CI) for test:e2e:docker.
+      - name: Install frontend dependencies
+        run: mise run setup:frontend
+
+      # Builds the image and checks routing, demo meeting types and /data across restarts.
+      - name: Docker smoke test
+        run: mise run docker:smoke
+
+      # The image is already built by the smoke test: the build here only reuses its cached layers.
+      - name: e2e tests against the Docker image
+        run: mise run test:e2e:docker

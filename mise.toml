@@ -1,0 +1,166 @@
+# Project toolchain and tasks: `mise install`, then `mise run setup`, then `mise run check`.
+# https://mise.jdx.dev/configuration.html
+min_version = "2026.12.3"
+
+[settings]
+# Required by [daemons] (mise + pitchfork integration).
+experimental = true
+# Write mise.lock with download URLs and checksums for every pinned tool.
+lockfile = true
+
+[tools]
+node = "24.14.0"
+npm = "11.9.0"
+# Process manager behind `mise daemons`.
+pitchfork = "2.37.0"
+# OpenAPI linter, used by `mise run check:api`.
+vacuum = "0.43.0"
+# Git hooks (hk.pkl). hk evaluates Pkl with its built-in pklr, so no separate pkl CLI is needed.
+hk = "2.15.0"
+# PHP and Composer are not installed by mise: on macOS they come from Herd Lite, in CI from setup-php.
+# [vars] holds the exact versions the project was verified with; `mise run check:env` compares them.
+
+[vars]
+php = "8.5.12"
+composer = "2.11.3"
+
+[tasks."check:env"]
+description = "Verify PHP and Composer against the versions pinned in [vars]"
+run = '''
+check() {
+  name=$1 pinned=$2 found=$3
+  if [ -z "$found" ]; then echo "$name not found on PATH (expected $pinned)"; return 1; fi
+  if [ "${found%.*}" != "${pinned%.*}" ]; then
+    echo "$name $found does not match the pinned $pinned (major.minor differ)"; return 1
+  fi
+  if [ "$found" != "$pinned" ]; then
+    echo "warning: $name $found differs from the verified $pinned in patch version; see README, section 'Политика обновления PHP и Composer'"
+  else
+    echo "$name $found"
+  fi
+}
+status=0
+check PHP {{vars.php}} "$(php -r 'echo PHP_VERSION;' 2>/dev/null)" || status=1
+check Composer {{vars.composer}} "$(composer --version 2>/dev/null | sed -E 's/^Composer version ([0-9.]+).*/\1/')" || status=1
+exit $status
+'''
+
+[tasks.setup]
+description = "Install every dependency and prepare the backend"
+depends = ["check:env"]
+run = [{ tasks = ["setup:backend", "setup:api", "setup:frontend"] }]
+
+[tasks."setup:backend"]
+hide = true
+dir = "backend"
+run = "composer run setup"
+
+[tasks."setup:api"]
+hide = true
+dir = "api"
+run = "npm ci"
+
+[tasks."setup:frontend"]
+hide = true
+dir = "frontend"
+run = [
+  "npm ci",
+  # Chromium for the e2e tests; in CI also the system libraries it needs (Linux only, uses sudo).
+  "npx playwright install ${CI:+--with-deps} chromium",
+]
+
+[tasks."hooks:install"]
+description = "Install the Git hooks from hk.pkl into this repository (runs them through mise)"
+run = "hk install --mise"
+
+[tasks."dev:backend"]
+description = "Laravel API on http://localhost:8000"
+dir = "backend"
+run = "php artisan serve --port=8000"
+
+[tasks."dev:frontend"]
+description = "Nuxt on http://localhost:3000"
+dir = "frontend"
+run = "npm run dev"
+
+[tasks.generate]
+description = "TypeSpec -> api/openapi.yaml -> frontend SDK"
+dir = "frontend"
+run = "npm run api:generate"
+
+[tasks.lint]
+description = "Lint backend (Mago) and frontend (Oxlint)"
+run = [{ tasks = ["lint:backend", "lint:frontend"] }]
+
+[tasks."lint:backend"]
+hide = true
+dir = "backend"
+run = "composer lint"
+
+[tasks."lint:frontend"]
+hide = true
+dir = "frontend"
+run = "npm run lint"
+
+[tasks.test]
+description = "Backend tests (Pest)"
+dir = "backend"
+run = "composer test"
+
+[tasks."test:e2e"]
+description = "Frontend e2e tests (Playwright, Chromium) against a production build"
+dir = "frontend"
+run = "npm run test:e2e"
+
+[tasks.build]
+description = "Production build of the frontend"
+dir = "frontend"
+run = "npm run build"
+
+[tasks.check]
+description = "Every check: PHP and Composer versions, API contract, composer check, npm run check and e2e tests"
+depends = ["check:env"]
+# test:e2e runs after the parallel checks: its `nuxt build` and `nuxt typecheck` both write frontend/.nuxt/.
+run = [{ tasks = ["check:api", "check:backend", "check:frontend", "check:docker"] }, { task = "test:e2e" }]
+
+[tasks."check:api"]
+description = "TypeSpec format, OpenAPI and SDK up to date with TypeSpec, vacuum lint of OpenAPI"
+run = [
+  "npm --prefix api run --silent format:check",
+  "scripts/check-api-generated.sh",
+  # Recommended ruleset; any finding, down to hints, fails the run.
+  "vacuum lint --details --no-banner --fail-severity hint api/openapi.yaml",
+]
+
+[tasks."check:backend"]
+description = "composer check: Pint, Mago lint, Mago analyze, Pest"
+dir = "backend"
+run = "composer check"
+
+[tasks."check:frontend"]
+description = "npm run check: Oxlint, oxfmt, nuxt typecheck"
+dir = "frontend"
+run = "npm run check"
+
+[tasks."check:docker"]
+description = "Dockerfile version ARGs equal the pins in mise.toml (no Docker needed)"
+run = "scripts/check-docker-versions.sh"
+
+# Docker tasks need a running Docker daemon; they are not part of `check` and run in the CI job `docker`.
+[tasks."docker:smoke"]
+description = "Build the Docker image and smoke-test it: routing, demo meeting types, /data across restarts"
+run = "scripts/docker-smoke.sh"
+
+[tasks."test:e2e:docker"]
+description = "Build the Docker image and run the e2e tests against a fresh container without a volume"
+run = "scripts/docker-e2e.sh"
+
+# Background processes, managed with `mise daemons start|stop|status|logs`.
+[daemons.backend]
+task = "dev:backend"
+ready_port = 8000
+
+[daemons.frontend]
+task = "dev:frontend"
+# Nuxt dev listens on [::1]:3000; ready_port checks IPv4 only, an HTTP probe of localhost works for both.
+ready_http = "http://localhost:3000/"

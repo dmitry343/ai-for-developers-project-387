@@ -1,0 +1,12 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "semi": false,
+  "singleQuote": true,
+  "ignorePatterns": [
+    "app/api/generated/**",
+    ".nuxt/**",
+    ".output/**",
+    "node_modules/**",
+    "package-lock.json"
+  ]
+}

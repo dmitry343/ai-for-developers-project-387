@@ -1,0 +1,39 @@
+{
+  "name": "frontend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "nuxt generate",
+    "dev": "nuxt dev",
+    "generate": "nuxt generate",
+    "preview": "nuxt preview",
+    "postinstall": "nuxt prepare",
+    "api:generate": "npm --prefix ../api run build && npm run api:sdk",
+    "api:sdk": "openapi-ts",
+    "typecheck": "nuxt typecheck && tsc -p tsconfig.e2e.json",
+    "lint": "oxlint --deny-warnings",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "check": "npm run lint && npm run format:check && npm run typecheck",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@iconify-json/lucide": "^1.2.165",
+    "@internationalized/date": "^3.12.4",
+    "@nuxt/ui": "^4.13.1",
+    "nuxt": "^4.7.1",
+    "ofetch": "1.5.1",
+    "tailwindcss": "^4.3.5",
+    "vue": "^3.5.46",
+    "vue-router": "^5.5.3"
+  },
+  "devDependencies": {
+    "@hey-api/openapi-ts": "0.99.0",
+    "@playwright/test": "1.65.1",
+    "@types/node": "24.19.4",
+    "oxfmt": "0.81.0",
+    "oxlint": "1.96.0",
+    "typescript": "6.0.3",
+    "vue-tsc": "3.3.14"
+  }
+}

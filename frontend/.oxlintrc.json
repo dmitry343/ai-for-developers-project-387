@@ -1,0 +1,122 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["eslint", "typescript", "unicorn", "oxc", "vue"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error"
+  },
+  "env": {
+    "browser": true,
+    "node": true
+  },
+  "ignorePatterns": ["app/api/generated/**", ".nuxt/**", ".output/**", "node_modules/**"],
+  "overrides": [
+    {
+      "files": ["app/**"],
+      "rules": {
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "fetch",
+            "message": "Call the API only through the generated SDK in app/api/generated."
+          },
+          {
+            "name": "$fetch",
+            "message": "Call the API only through the generated SDK in app/api/generated."
+          },
+          {
+            "name": "useFetch",
+            "message": "Call the API only through the generated SDK in app/api/generated."
+          },
+          {
+            "name": "useLazyFetch",
+            "message": "Call the API only through the generated SDK in app/api/generated."
+          },
+          {
+            "name": "useRequestFetch",
+            "message": "Call the API only through the generated SDK in app/api/generated."
+          },
+          {
+            "name": "XMLHttpRequest",
+            "message": "Call the API only through the generated SDK in app/api/generated."
+          },
+          {
+            "name": "EventSource",
+            "message": "Call the API only through the generated SDK in app/api/generated."
+          }
+        ],
+        "no-restricted-properties": [
+          "error",
+          {
+            "object": "window",
+            "property": "fetch",
+            "message": "Call the API only through the generated SDK in app/api/generated."
+          },
+          {
+            "object": "globalThis",
+            "property": "fetch",
+            "message": "Call the API only through the generated SDK in app/api/generated."
+          },
+          {
+            "object": "self",
+            "property": "fetch",
+            "message": "Call the API only through the generated SDK in app/api/generated."
+          },
+          {
+            "object": "navigator",
+            "property": "sendBeacon",
+            "message": "Call the API only through the generated SDK in app/api/generated."
+          }
+        ],
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "ofetch",
+                "message": "Call the API only through the generated SDK in app/api/generated."
+              },
+              {
+                "name": "#imports",
+                "importNames": ["$fetch", "useFetch", "useLazyFetch", "useRequestFetch"],
+                "message": "Call the API only through the generated SDK in app/api/generated."
+              },
+              {
+                "name": "#app",
+                "importNames": ["$fetch", "useFetch", "useLazyFetch", "useRequestFetch"],
+                "message": "Call the API only through the generated SDK in app/api/generated."
+              }
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "**/api/generated/client",
+                  "**/api/generated/client/**",
+                  "**/api/generated/client.gen",
+                  "**/api/generated/core/**"
+                ],
+                "message": "Import the SDK functions from ~/api/generated, not its client internals."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["e2e/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/api/generated", "**/api/generated/**", "!**/api/generated/types.gen"],
+                "message": "e2e checks the API independently of the SDK: import only types from app/api/generated/types.gen and send requests through Playwright."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

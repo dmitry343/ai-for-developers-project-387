@@ -1,0 +1,33 @@
+# Build context of the root Dockerfile: only the sources it copies, never local dependencies,
+# build outputs, databases or secrets.
+**/.git
+**/.DS_Store
+**/node_modules
+**/.env
+**/.env.*
+!**/.env.example
+
+.agents
+.claude
+.github
+docs
+
+frontend/.output
+frontend/.nuxt
+frontend/.data
+frontend/.cache
+frontend/test-results
+frontend/playwright-report
+frontend/blob-report
+
+backend/vendor
+backend/public/build
+backend/public/hot
+backend/storage/logs/*
+backend/storage/framework/cache/data/*
+backend/storage/framework/sessions/*
+backend/storage/framework/views/*
+backend/storage/pail
+backend/bootstrap/cache/*.php
+backend/database/*.sqlite*
+backend/.phpunit.cache

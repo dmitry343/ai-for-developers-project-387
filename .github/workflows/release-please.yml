@@ -1,0 +1,35 @@
+# Keeps a Release PR open on main with the next app version and the root CHANGELOG.md (ADR-0007).
+# Merging the Release PR (only the user does it) creates the `v<version>` tag and a GitHub Release.
+# Configuration: release-please-config.json and .release-please-manifest.json in the repository root.
+name: Release Please
+
+on:
+  push:
+    branches:
+      - main
+
+# No permissions at the workflow level: the only job requests exactly what it needs.
+permissions: {}
+
+# One run at a time, so two pushes to main never update the Release PR concurrently.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # contents: the Release PR branch, tags and GitHub Releases;
+    # pull-requests: opens and updates the Release PR; issues: its `autorelease: *` labels.
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      # GITHUB_TOKEN can open the Release PR only with "Allow GitHub Actions to create and approve pull requests"
+      # enabled in the repository settings. CI on a PR opened with GITHUB_TOKEN waits for a manual approval.
+      - name: Run release-please
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,17 @@
+// Git hooks for this repository. Install them with `mise run hooks:install`.
+// https://hk.jdx.dev/configuration.html
+amends "hk:/Config.pkl"
+
+hooks {
+  // Runs the same aggregate check as CI will, so the hook and CI cannot drift apart.
+  // No `glob`: the step runs once per push, not per changed file.
+  ["pre-push"] {
+    // Check only: the hook never edits files. Fixes stay a deliberate `composer format` / `npm run format`.
+    fix = false
+    steps {
+      ["check"] {
+        check = "mise run check"
+      }
+    }
+  }
+}
