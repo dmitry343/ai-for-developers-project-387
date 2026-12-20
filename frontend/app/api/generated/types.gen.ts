@@ -35,7 +35,9 @@ export type CreateMeetingRequest = {
      */
     guestEmail: string;
     /**
-     * Topic of the meeting, required plain text; trimmed, at least 1 and at most 100 characters after trimming.
+     * Topic of the meeting, required plain text; trimmed, at least 1 and at most 100 characters after
+     * trimming. There is no `maxLength` here: OpenAPI measures the raw string, while the server checks
+     * the trimmed one, so a 100-character topic with surrounding spaces is valid.
      */
     guestTopic: string;
     /**

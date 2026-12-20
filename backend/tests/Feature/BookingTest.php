@@ -83,6 +83,14 @@ test('the topic is required and may be from 1 to 100 characters', function (stri
     '100 characters' => str_repeat('я', times: 100),
 ]);
 
+test('the topic length is checked after trimming, so surrounding spaces do not count', function () {
+    $topic = str_repeat('я', times: 100);
+
+    book(meetingTypeId: 'intro', start: '2026-12-07T10:00:00+03:00', fields: ['guestTopic' => "  {$topic} \n"])
+        ->assertCreated()
+        ->assertJsonPath('guestTopic', $topic);
+});
+
 test('the comment is optional and empty after trimming means none', function () {
     book(meetingTypeId: 'intro', start: '2026-12-07T10:00:00+03:00')
         ->assertCreated()
