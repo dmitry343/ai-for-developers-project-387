@@ -218,8 +218,13 @@ test('без темы сервер отвечает 422, ошибка показ
 
   const form = page.getByRole('form', { name: 'Данные Гостя' })
   await expect(form).toBeVisible()
-  await expect(page.getByText('Поле «тема встречи» обязательно.')).toBeVisible()
+  const error = page.getByText('Поле «тема встречи» обязательно.')
+  await expect(error).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Имя' })).toHaveValue(guestName)
+
+  // Editing the field clears its server error.
+  await page.getByRole('textbox', { name: 'Тема встречи' }).fill('Исправленная тема')
+  await expect(error).toHaveCount(0)
 
   const meetings = await request.get('/api/meetings')
   expect(meetings.status()).toBe(200)

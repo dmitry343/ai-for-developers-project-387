@@ -62,7 +62,7 @@ test('Владелец открывает раздел по ссылке «Дл�
     start,
     guestName,
     guestEmail: 'anna@example.com',
-    guestTopic: 'Разбор задачи',
+    guestTopic: 'Подготовиться к разговору',
     guestComment: 'Первая строка\nВторая строка',
   })
 
@@ -86,6 +86,8 @@ test('Владелец открывает раздел по ссылке «Дл�
     `${time(meeting.start, 'Europe/Moscow')}–${time(meeting.end, 'Europe/Moscow')}`,
   )
   await expect(row).toContainText('Разбор задачи')
+  await expect(row.getByText('Тема встречи')).toBeVisible()
+  await expect(row).toContainText('Подготовиться к разговору')
   await expect(row.getByRole('link', { name: 'anna@example.com' })).toHaveAttribute(
     'href',
     'mailto:anna@example.com',
@@ -98,6 +100,34 @@ test('Владелец открывает раздел по ссылке «Дл�
   await tabs.getByRole('link', { name: 'Типы встреч' }).click()
   await expect(page).toHaveURL('/owner/meeting-types')
   await expect(page.getByRole('heading', { level: 1, name: 'Типы встреч' })).toBeVisible()
+})
+
+test('Владелец видит тему новой Встречи, а историческая Встреча без темы идёт без подписи и null', async ({
+  page,
+  request,
+}) => {
+  const meetingType = await createMeetingType(request)
+  const start = slotsOfDay(await freeSlotsOf(request, meetingType.id), 5)[2]!
+  const guestName = unique('Тема')
+  await bookMeeting(request, meetingType.id, {
+    start,
+    guestName,
+    guestTopic: 'Обсудить релиз',
+  })
+
+  await page.goto('/owner/meetings')
+  const row = meetingRow(page, guestName)
+  await expect(row).toBeVisible()
+  await expect(row.getByText('Тема встречи')).toBeVisible()
+  await expect(row).toContainText('Обсудить релиз')
+  // The comment is optional: no block without a comment.
+  await expect(row).not.toContainText('Комментарий')
+
+  const historical = meetingRow(page, 'Гость исторической встречи')
+  await expect(historical).toBeVisible()
+  await expect(historical).toContainText('Комментарий исторической встречи')
+  await expect(historical).not.toContainText('Тема встречи')
+  await expect(historical).not.toContainText('null')
 })
 
 test('Владелец создаёт Тип встречи в модальном окне и переходит на страницу для Гостей', async ({
@@ -295,6 +325,9 @@ test.describe('ширина телефона', () => {
     await page.goto('/owner/meetings')
     const row = meetingRow(page, guestName)
     await expect(row).toBeVisible()
+    await expect(row.getByText('Тема встречи', { exact: true })).toBeVisible()
+    await expect(row).toContainText('Длинная тема встречи')
+    await expect(row).toContainText('Длинный комментарий')
 
     // The interval is above the guest.
     const interval = await row.getByText(time(start, 'Europe/Moscow')).boundingBox()
