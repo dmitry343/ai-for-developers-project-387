@@ -4,6 +4,7 @@
 export interface GuestDetails {
   guestName: string
   guestEmail: string
+  guestTopic: string
   guestComment: string
 }
 
@@ -43,6 +44,14 @@ const details = defineModel<GuestDetails>({ required: true })
         autocomplete="email"
         maxlength="254"
         @update:model-value="emit('edit', 'guestEmail')"
+      />
+    </UFormField>
+    <UFormField label="Тема встречи" name="guestTopic" required :error="fieldErrors.guestTopic">
+      <UInput
+        v-model="details.guestTopic"
+        class="w-full"
+        maxlength="100"
+        @update:model-value="emit('edit', 'guestTopic')"
       />
     </UFormField>
     <UFormField

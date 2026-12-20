@@ -35,6 +35,10 @@ export type CreateMeetingRequest = {
      */
     guestEmail: string;
     /**
+     * Topic of the meeting, required plain text; trimmed, at least 1 and at most 100 characters after trimming.
+     */
+    guestTopic: string;
+    /**
      * Optional comment for the owner, plain text with line breaks; empty after trimming means none.
      */
     guestComment?: string;
@@ -131,6 +135,10 @@ export type Meeting = {
      * Guest email as entered.
      */
     guestEmail: string;
+    /**
+     * Topic of the meeting; `null` only for meetings booked before the topic was required.
+     */
+    guestTopic: string | null;
     /**
      * Guest comment; `null` when there is none.
      */

@@ -239,6 +239,7 @@ paths:
                     end: '2026-12-08T10:30:00+03:00'
                     guestName: Анна Иванова
                     guestEmail: anna@example.com
+                    guestTopic: Запуск проекта
                     guestComment: Хочу обсудить запуск проекта
         '404':
           description: 'Unknown meeting type while booking a meeting: no meeting type has this id, whatever its format.'
@@ -271,6 +272,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
               examples:
+                Invalid topic:
+                  summary: Invalid topic
+                  value:
+                    code: validation_failed
+                    message: Проверьте введённые данные.
+                    errors:
+                      guestTopic:
+                        - Поле «тема встречи» обязательно.
                 Invalid email:
                   summary: Invalid email
                   value:
@@ -325,36 +334,49 @@ paths:
                   start: '2026-12-08T10:00:00+03:00'
                   guestName: Анна Иванова
                   guestEmail: anna@example.com
+                  guestTopic: Запуск проекта
               Database busy:
                 summary: Database busy
                 value:
                   start: '2026-12-08T10:00:00+03:00'
                   guestName: Анна Иванова
                   guestEmail: anna@example.com
+                  guestTopic: Запуск проекта
+              Invalid topic:
+                summary: Invalid topic
+                value:
+                  start: '2026-12-08T10:00:00+03:00'
+                  guestName: Анна Иванова
+                  guestEmail: anna@example.com
+                  guestTopic: '   '
               Invalid email:
                 summary: Invalid email
                 value:
                   start: '2026-12-08T10:00:00+03:00'
                   guestName: Анна Иванова
                   guestEmail: anna
+                  guestTopic: Запуск проекта
               Slot unavailable:
                 summary: Slot unavailable
                 value:
                   start: '2026-12-08T10:00:00+03:00'
                   guestName: Пётр Смирнов
                   guestEmail: petr@example.com
+                  guestTopic: Обсуждение задачи
               Unknown meeting type:
                 summary: Unknown meeting type
                 value:
                   start: '2026-12-08T10:00:00+03:00'
                   guestName: Анна Иванова
                   guestEmail: anna@example.com
+                  guestTopic: Запуск проекта
               Booked meeting:
                 summary: Booked meeting
                 value:
                   start: '2026-12-08T10:00:00+03:00'
                   guestName: Анна Иванова
                   guestEmail: anna@example.com
+                  guestTopic: Запуск проекта
                   guestComment: Хочу обсудить запуск проекта
         description: The chosen free slot and the guest data.
   /api/meeting-types/{meetingTypeId}/slots:
@@ -437,6 +459,7 @@ paths:
                         end: '2026-12-08T10:30:00+03:00'
                         guestName: Анна Иванова
                         guestEmail: anna@example.com
+                        guestTopic: Запуск проекта
                         guestComment: Хочу обсудить запуск проекта
                       - id: 01kc0q5x2m4n6p8r0s1t3v5w7y
                         meetingType:
@@ -446,6 +469,7 @@ paths:
                         end: '2026-12-09T15:00:00+03:00'
                         guestName: Пётр Смирнов
                         guestEmail: petr@example.com
+                        guestTopic: null
                         guestComment: null
                     ownerTimeZone: Europe/Moscow
         '500':
@@ -497,6 +521,7 @@ components:
         - start
         - guestName
         - guestEmail
+        - guestTopic
       properties:
         start:
           type: string
@@ -518,6 +543,13 @@ components:
           description: Guest email, checked for syntax only; trimmed, otherwise stored as entered.
           examples:
             - anna@example.com
+        guestTopic:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Topic of the meeting, required plain text; trimmed, at least 1 and at most 100 characters after trimming.
+          examples:
+            - Запуск проекта
         guestComment:
           type: string
           maxLength: 1000
@@ -529,6 +561,7 @@ components:
         - start: '2026-12-08T10:00:00+03:00'
           guestName: Анна Иванова
           guestEmail: anna@example.com
+          guestTopic: Запуск проекта
           guestComment: Хочу обсудить запуск проекта
     CreateMeetingTypeRequest:
       type: object
@@ -641,6 +674,7 @@ components:
         - end
         - guestName
         - guestEmail
+        - guestTopic
         - guestComment
       properties:
         id:
@@ -674,6 +708,13 @@ components:
           description: Guest email as entered.
           examples:
             - anna@example.com
+        guestTopic:
+          anyOf:
+            - type: string
+            - type: 'null'
+          description: Topic of the meeting; `null` only for meetings booked before the topic was required.
+          examples:
+            - Запуск проекта
         guestComment:
           anyOf:
             - type: string
@@ -691,6 +732,7 @@ components:
           end: '2026-12-08T10:30:00+03:00'
           guestName: Анна Иванова
           guestEmail: anna@example.com
+          guestTopic: Запуск проекта
           guestComment: Хочу обсудить запуск проекта
     MeetingList:
       type: object
@@ -712,6 +754,7 @@ components:
                 end: '2026-12-08T10:30:00+03:00'
                 guestName: Анна Иванова
                 guestEmail: anna@example.com
+                guestTopic: Запуск проекта
                 guestComment: Хочу обсудить запуск проекта
         ownerTimeZone:
           type: string

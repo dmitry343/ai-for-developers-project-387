@@ -38,6 +38,7 @@ final class MeetingResource extends JsonResource
             'end' => $this->ends_at->setTimezone($this->ownerTimeZone)->toIso8601String(),
             'guestName' => $this->guest_name,
             'guestEmail' => $this->guest_email,
+            'guestTopic' => $this->guest_topic,
             'guestComment' => $this->guest_comment,
         ];
     }

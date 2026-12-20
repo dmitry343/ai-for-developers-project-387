@@ -26,10 +26,11 @@ use Illuminate\Database\QueryException;
  * @property CarbonImmutable $ends_at
  * @property string $guest_name
  * @property string $guest_email
+ * @property string|null $guest_topic
  * @property string|null $guest_comment
  * @property-read MeetingType $meetingType
  */
-#[Fillable(['meeting_type_id', 'starts_at', 'ends_at', 'guest_name', 'guest_email', 'guest_comment'])]
+#[Fillable(['meeting_type_id', 'starts_at', 'ends_at', 'guest_name', 'guest_email', 'guest_topic', 'guest_comment'])]
 class Meeting extends Model
 {
     /** @use HasFactory<MeetingFactory> */

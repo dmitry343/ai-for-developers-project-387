@@ -30,21 +30,20 @@ final readonly class MeetingBooking
     public function book(
         MeetingType $meetingType,
         CarbonImmutable $start,
-        string $guestName,
-        string $guestEmail,
-        ?string $guestComment,
+        GuestDetails $guest,
     ): Meeting {
         try {
-            return $this->database->transaction(function () use ($meetingType, $start, $guestName, $guestEmail, $guestComment): Meeting {
+            return $this->database->transaction(function () use ($meetingType, $start, $guest): Meeting {
                 $this->ensureFreeSlot($meetingType, $start);
 
                 $meeting = new Meeting([
                     'meeting_type_id' => $meetingType->id,
                     'starts_at' => $start,
                     'ends_at' => $start->addMinutes($meetingType->duration_minutes),
-                    'guest_name' => $guestName,
-                    'guest_email' => $guestEmail,
-                    'guest_comment' => $guestComment,
+                    'guest_name' => $guest->name,
+                    'guest_email' => $guest->email,
+                    'guest_topic' => $guest->topic,
+                    'guest_comment' => $guest->comment,
                 ]);
                 $meeting->save();
                 $meeting->setRelation('meetingType', $meetingType);

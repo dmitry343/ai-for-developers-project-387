@@ -94,6 +94,7 @@ test('Гость выбирает время, заполняет форму и �
 
   await page.getByRole('textbox', { name: 'Имя' }).fill(guestName)
   await page.getByRole('textbox', { name: 'Email' }).fill('anna@example.com')
+  await page.getByRole('textbox', { name: 'Тема встречи' }).fill('Запуск проекта')
   await page.getByRole('textbox', { name: 'Комментарий' }).fill('Первая строка\nВторая строка')
   await page.getByRole('button', { name: 'Забронировать' }).click()
 
@@ -104,6 +105,8 @@ test('Гость выбирает время, заполняет форму и �
   await expect(details).toContainText('Europe/Moscow GMT+3')
   await expect(details).toContainText(guestName)
   await expect(details).toContainText('anna@example.com')
+  await expect(details).toContainText('Тема встречи')
+  await expect(details).toContainText('Запуск проекта')
   await expect(details).toContainText('Первая строка')
   await expect(details).toContainText('Вторая строка')
   await expect(
@@ -136,11 +139,17 @@ test('если время успели занять, Гость возвраща
     .click()
   await page.getByRole('textbox', { name: 'Имя' }).fill(guestName)
   await page.getByRole('textbox', { name: 'Email' }).fill('petr@example.com')
+  await page.getByRole('textbox', { name: 'Тема встречи' }).fill('Обсуждение запуска')
   await page.getByRole('textbox', { name: 'Комментарий' }).fill('Про запуск')
 
   // Another guest books the same time first.
   const rival = await request.post(`/api/meeting-types/${meetingType.id}/meetings`, {
-    data: { start, guestName: uniqueGuestName('Соперник'), guestEmail: 'rival@example.com' },
+    data: {
+      start,
+      guestName: uniqueGuestName('Соперник'),
+      guestEmail: 'rival@example.com',
+      guestTopic: 'Встреча соперника',
+    },
   })
   expect(rival.status()).toBe(201)
 
@@ -169,5 +178,80 @@ test('если время успели занять, Гость возвраща
   await freeTimes(page).first().click()
   await expect(page.getByRole('textbox', { name: 'Имя' })).toHaveValue(guestName)
   await expect(page.getByRole('textbox', { name: 'Email' })).toHaveValue('petr@example.com')
+  await expect(page.getByRole('textbox', { name: 'Тема встречи' })).toHaveValue(
+    'Обсуждение запуска',
+  )
   await expect(page.getByRole('textbox', { name: 'Комментарий' })).toHaveValue('Про запуск')
+})
+
+test('без темы сервер отвечает 422, ошибка показывается под полем, Встреча не создаётся', async ({
+  page,
+  request,
+}) => {
+  const meetingType = await createMeetingType(request, {
+    name: unique('Без темы'),
+    durationMinutes: 30,
+  })
+  const slots = await openMeetingTypePage(page, meetingType.id)
+  const daySlots = slotsOfDay(slots, 3)
+  const start = daySlots[Math.min(1, daySlots.length - 1)]!
+  const guestName = uniqueGuestName('Без темы')
+
+  await selectDay(page, dayKey(start))
+  await freeTimes(page)
+    .filter({ hasText: time(start) })
+    .click()
+  await page.getByRole('textbox', { name: 'Имя' }).fill(guestName)
+  await page.getByRole('textbox', { name: 'Email' }).fill('no-topic@example.com')
+
+  const responsePromise = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === `/api/meeting-types/${meetingType.id}/meetings` &&
+      response.request().method() === 'POST',
+  )
+  await page.getByRole('button', { name: 'Забронировать' }).click()
+  const response = await responsePromise
+  expect(response.status()).toBe(422)
+  expect(
+    ((await response.json()) as { errors?: { guestTopic?: string[] } }).errors?.guestTopic,
+  ).toEqual(['Поле «тема встречи» обязательно.'])
+
+  const form = page.getByRole('form', { name: 'Данные Гостя' })
+  await expect(form).toBeVisible()
+  await expect(page.getByText('Поле «тема встречи» обязательно.')).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Имя' })).toHaveValue(guestName)
+
+  const meetings = await request.get('/api/meetings')
+  expect(meetings.status()).toBe(200)
+  expect(await meetings.text()).not.toContain(guestName)
+})
+
+test('Гость бронирует встречу без необязательного комментария и видит тему без блока комментария', async ({
+  page,
+  request,
+}) => {
+  const meetingType = await createMeetingType(request, {
+    name: unique('Без комментария'),
+    durationMinutes: 30,
+  })
+  const slots = await openMeetingTypePage(page, meetingType.id)
+  const daySlots = slotsOfDay(slots, 4)
+  const start = daySlots[Math.min(1, daySlots.length - 1)]!
+  const guestName = uniqueGuestName('Без комментария')
+
+  await selectDay(page, dayKey(start))
+  await freeTimes(page)
+    .filter({ hasText: time(start) })
+    .click()
+  await page.getByRole('textbox', { name: 'Имя' }).fill(guestName)
+  await page.getByRole('textbox', { name: 'Email' }).fill('no-comment@example.com')
+  await page.getByRole('textbox', { name: 'Тема встречи' }).fill('Короткий вопрос')
+  await page.getByRole('button', { name: 'Забронировать' }).click()
+
+  await expect(page.getByRole('heading', { name: 'Встреча забронирована' })).toBeVisible()
+  const details = page.locator('dl')
+  await expect(details).toContainText('Тема встречи')
+  await expect(details).toContainText('Короткий вопрос')
+  await expect(details).toContainText(guestName)
+  await expect(details).not.toContainText('Комментарий')
 })

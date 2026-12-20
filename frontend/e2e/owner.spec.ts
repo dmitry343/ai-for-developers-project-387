@@ -62,6 +62,7 @@ test('Владелец открывает раздел по ссылке «Дл�
     start,
     guestName,
     guestEmail: 'anna@example.com',
+    guestTopic: 'Разбор задачи',
     guestComment: 'Первая строка\nВторая строка',
   })
 
@@ -186,7 +187,11 @@ test('Часовой пояс просмотра действует в разд�
   const meetingType = await createMeetingType(request)
   const start = slotsOfDay(await freeSlotsOf(request, meetingType.id), 6)[0]!
   const guestName = unique('Илья')
-  const meeting = await bookMeeting(request, meetingType.id, { start, guestName })
+  const meeting = await bookMeeting(request, meetingType.id, {
+    start,
+    guestName,
+    guestTopic: 'Короткий звонок',
+  })
 
   await page.goto('/owner/meetings')
   const row = meetingRow(page, guestName)
@@ -225,10 +230,15 @@ test.describe('Владелец в Pacific/Auckland', () => {
     expect(afterMidnight).toBeDefined()
     const eveningGuest = unique('Вечер')
     const afterMidnightGuest = unique('Ночь')
-    await bookMeeting(request, meetingType.id, { start: evening, guestName: eveningGuest })
+    await bookMeeting(request, meetingType.id, {
+      start: evening,
+      guestName: eveningGuest,
+      guestTopic: 'Вечерняя встреча',
+    })
     await bookMeeting(request, meetingType.id, {
       start: afterMidnight,
       guestName: afterMidnightGuest,
+      guestTopic: 'Ночная встреча',
     })
 
     await page.goto('/owner/meetings')
@@ -278,6 +288,7 @@ test.describe('ширина телефона', () => {
       start,
       guestName,
       guestEmail: 'sergey.ivanov.long.address@subdomain.example.com',
+      guestTopic: 'Длинная тема встречи '.repeat(4),
       guestComment: 'Длинный комментарий '.repeat(10),
     })
 
