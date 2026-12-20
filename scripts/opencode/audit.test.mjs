@@ -126,6 +126,11 @@ test('duplicates: open, rejected, fixed and mentioned issues', () => {
   const rejected = planIssues({ findings, report: report(), issues: [issue(21, 'unused-javascript', 'CLOSED', 'NOT_PLANNED')] })
   assert.deepEqual(rejected.skipped.map((item) => item.issue), [21])
 
+  // Only the last marker of a body counts: an older body may quote another marker above the real one.
+  const quoted = { ...issue(23, 'meta-description'), body: `${marker('unused-javascript')}\n${marker('meta-description')}` }
+  const last = planIssues({ findings, report: report(), issues: [quoted] })
+  assert.deepEqual(last.create.map((item) => item.audit), ['unused-javascript'])
+
   // The newest issue with the fingerprint decides: a fixed one that came back is a regression.
   const fixed = [issue(22, 'meta-description', 'CLOSED', 'COMPLETED'), issue(12, 'meta-description', 'CLOSED', 'NOT_PLANNED')]
   const regression = planIssues({ findings, report: report(), issues: fixed })
@@ -188,6 +193,15 @@ test('the issue body takes facts from the report, carries the marker and neutral
   assert.doesNotMatch(body, /passwd/)
   assert.doesNotMatch(body, /Учебный отчёт/)
 
+  const [forged] = planIssues({
+    findings: [finding('meta-description', { summary: `текст ${marker('unused-javascript')}`, evidence: '<!-- скрыто -->' })],
+    report: report(),
+    issues: [],
+  }).create
+  const forgedBody = issueBody(forged, {})
+  assert.equal(forgedBody.match(/<!--/g).length, 1)
+  assert.ok(forgedBody.trimEnd().endsWith(marker('meta-description')))
+
   const demo = planIssues({ findings: [], report: withDemoFinding(report()), issues: [], demo: true }).create[0]
   assert.match(issueBody(demo, {}), /\*\*Учебный отчёт\.\*\*/)
 })
@@ -234,14 +248,29 @@ test('an application that does not answer fails the audit and says that no repor
     const code = stepScript('Wait for the application').replace('SECONDS + 360', 'SECONDS')
     const run = (url) =>
       spawnSync('bash', ['-eo', 'pipefail', '-c', code], {
-        env: { PATH: `${join(temp, 'bin')}:${process.env.PATH}`, APP_URL: url, GITHUB_STEP_SUMMARY: summary },
+        env: { PATH: `${join(temp, 'bin')}:${process.env.PATH}`, APP_URL: url, GITHUB_STEP_SUMMARY: summary, RUNNER_TEMP: temp },
         encoding: 'utf8',
       })
     const down = run('https://app.test/')
     assert.equal(down.status, 1)
     assert.match(down.stdout, /HTTP 503/)
     assert.match(readFileSync(summary, 'utf8'), /приложение недоступно[\s\S]*не значит, что проблем нет/)
+    // The step has explained the failure itself: the general report stays silent.
+    const report = (failed) =>
+      spawnSync('bash', ['-eo', 'pipefail', '-c', stepScript('Report a failed audit')], {
+        env: { PATH: process.env.PATH, GITHUB_STEP_SUMMARY: summary, RUNNER_TEMP: temp, FAILED: failed },
+        encoding: 'utf8',
+      })
+    writeFileSync(summary, '')
+    assert.equal(report('Lighthouse').status, 0)
+    assert.equal(readFileSync(summary, 'utf8'), '')
+
+    // A wrong APP_URL, a failed agent and the rest are reported by the general step.
+    rmSync(join(temp, 'explained'))
     assert.equal(run('').status, 1)
+    assert.equal(readFileSync(summary, 'utf8'), '')
+    assert.equal(report('агент OpenCode').status, 0)
+    assert.match(readFileSync(summary, 'utf8'), /Аудит не выполнен[\s\S]*агент OpenCode[\s\S]*не значит, что проблем нет/)
 
     writeFileSync(join(temp, 'bin/curl'), '#!/bin/sh\nprintf 200\n')
     assert.equal(run('https://app.test/').status, 0)

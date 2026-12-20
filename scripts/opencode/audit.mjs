@@ -20,7 +20,7 @@ const SEVERITIES = new Set(['high', 'medium', 'low'])
 /** Hidden marker of the issue of one finding. One audit — one fingerprint, also for the training finding. */
 export const fingerprint = (audit) => `lighthouse/${audit}`
 export const marker = (audit) => `<!-- opencode-audit:${fingerprint(audit)} -->`
-const MARKER = /<!-- opencode-audit:(lighthouse\/[a-z0-9-]+) -->/
+const MARKER = /<!-- opencode-audit:(lighthouse\/[a-z0-9-]+) -->/g
 
 /** Why the report does not prove anything about the application; null for a usable report. */
 export function reportError(report) {
@@ -108,8 +108,16 @@ export function extractFindings(answer) {
   return data.findings
 }
 
-/** Mentions and commands from the text of the model must not notify anyone or look like a command. */
-export const neutralize = (text) => String(text ?? '').replace(/@(?=[A-Za-z0-9-])/g, '@\u200b').replace(/^\/(o)/gim, '\u200b/$1')
+/**
+ * Text of the model must not notify anyone, look like a command or hide an HTML comment: a forged marker in the body
+ * would give the issue the fingerprint of another audit.
+ */
+export const neutralize = (text) =>
+  String(text ?? '')
+    .replace(/@(?=[A-Za-z0-9-])/g, '@\u200b')
+    .replace(/^\/(o)/gim, '\u200b/$1')
+    .replace(/<!--/g, '&lt;!--')
+    .replace(/-->/g, '--&gt;')
 
 const text = (value, size) => (typeof value === 'string' ? neutralize(value.trim()).slice(0, size) : '')
 
@@ -123,7 +131,8 @@ export function planIssues({ findings, report, issues, demo = false, limit = ISS
   const byNumber = new Map(issues.map((issue) => [issue.number, issue]))
   const byFingerprint = new Map()
   for (const issue of [...issues].sort((a, b) => b.number - a.number)) {
-    const found = String(issue.body ?? '').match(MARKER)?.[1]
+    // The real marker closes the body: the last one wins over anything quoted above it.
+    const found = [...String(issue.body ?? '').matchAll(MARKER)].at(-1)?.[1]
     if (found && !byFingerprint.has(found)) byFingerprint.set(found, issue)
   }
 

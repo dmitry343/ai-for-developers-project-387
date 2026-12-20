@@ -67,6 +67,7 @@ jobs:
       # The free Render instance sleeps: the first request starts it. An application that never answers is a failed audit,
       # not an audit without findings.
       - name: Wait for the application
+        id: wait
         run: |
           if [[ ! "$APP_URL" =~ ^https?://[^[:space:]]+$ ]]; then
             echo '::error::The repository variable APP_URL is missing or is not an http(s) URL'
@@ -84,6 +85,7 @@ jobs:
                 echo "\`$APP_URL\` не ответил кодом 200 за 6 минут (последний ответ: \`HTTP $code\`)."
                 echo 'Это не значит, что проблем нет: отчёт не собран, issues не создавались.'
               } >> "$GITHUB_STEP_SUMMARY"
+              touch "$RUNNER_TEMP/explained"
               echo "::error::The application did not answer with HTTP 200 in 6 minutes (last: $code)"
               exit 1
             fi
@@ -109,6 +111,7 @@ jobs:
               echo
               echo 'Это не значит, что проблем нет: issues не создавались.'
             } >> "$GITHUB_STEP_SUMMARY"
+            touch "$RUNNER_TEMP/explained"
             echo "::error::$reason"
             exit 1
           fi
@@ -216,6 +219,7 @@ jobs:
 
       # The event stream holds tool output, so it goes to a file and never to the public log.
       - name: Run OpenCode
+        id: agent
         env:
           # The only secret of this step. No GitHub token: the agent has nothing to change the repository or issues with.
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
@@ -284,6 +288,25 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      # Every other failure (a wrong APP_URL, Lighthouse, the agent, the setup) still says in the summary that there was
+      # no audit: a red run must not be read as a run without findings.
+      - name: Report a failed audit
+        if: failure()
+        env:
+          FAILED: >-
+            ${{ steps.wait.outcome == 'failure' && 'ожидание приложения (проверьте vars.APP_URL)'
+            || steps.lighthouse.outcome == 'failure' && 'Lighthouse'
+            || steps.agent.outcome == 'failure' && 'агент OpenCode (ошибка модели, ключ или тайм-аут 15 минут)'
+            || 'подготовка окружения' }}
+        run: |
+          if [ -f "$RUNNER_TEMP/explained" ]; then exit 0; fi
+          {
+            echo '### ❌ Аудит не выполнен'
+            echo
+            echo "Сбой на шаге: $FAILED. Подробности — в логе задания."
+            echo 'Это не значит, что проблем нет: issues не создавались.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   # A separate job without the model and its key. It runs only after a complete audit: a missing report or answer is a
   # failure of the run, not an absence of findings.
   publish:
@@ -348,6 +371,7 @@ jobs:
               echo
               echo 'Это не значит, что проблем нет: issues не создавались, отчёт — в артефактах запуска.'
             } >> "$GITHUB_STEP_SUMMARY"
+            touch "$RUNNER_TEMP/explained"
             echo "::error::$(cat "$audit/plan.err")"
             exit 1
           fi
@@ -390,4 +414,15 @@ jobs:
               echo
               jq -r '.skipped[] | "- `\(.audit)`: \(.reason)\(if .issue then " (#\(.issue))" else "" end)"' "$plan"
             fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report a failed publication
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/explained" ]; then exit 0; fi
+          {
+            echo '### ❌ Публикация не завершена'
+            echo
+            echo 'Сбой при работе с Issues, подробности — в логе задания. Часть issues могла быть создана: проверьте метку `audit:lighthouse`.'
+            echo 'Повторный запуск не создаст дублей уже созданных issues.'
           } >> "$GITHUB_STEP_SUMMARY"
