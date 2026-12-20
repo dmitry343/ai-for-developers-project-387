@@ -225,6 +225,62 @@ Docker-образ не публикуется, версия в приложен�
 Settings → Actions → General → Workflow permissions → включить
 «Allow GitHub Actions to create and approve pull requests». В этом репозитории она уже включена.
 
+### OpenCode в GitHub Actions
+
+[`.github/workflows/opencode.yml`](.github/workflows/opencode.yml) запускает агента [OpenCode](https://opencode.ai/docs/)
+по комментарию владельца репозитория. Агент читает обсуждение, при необходимости меняет код, отправляет ветку
+и открывает PR, а итоговый ответ публикует там же, где его вызвали.
+
+**Вызов.** Комментарий должен начинаться с `/oc` или `/opencode`:
+
+```text
+/oc объясни, почему падает этот тест
+/opencode /to-spec
+/oc /to-tickets #12
+/oc /implement-spec #12
+```
+
+| Где написан комментарий | Событие | Что получает агент | Ветка |
+| --- | --- | --- | --- |
+| Issue | `issue_comment` (`created`) | issue и его комментарии | `main` |
+| Обсуждение PR | `issue_comment` (`created`) | PR, комментарии, ревью, комментарии к строкам | ветка PR (для закрытого PR — `main`) |
+| Строка diff | `pull_request_review_comment` (`created`) | то же, плюс файл, строка и фрагмент diff | ветка PR |
+
+Передаются последние 100 записей каждого вида. Правка старого комментария агента не запускает. Каждый запуск — новая сессия:
+если агенту нужно решение, он задаёт вопрос в ответе, а вы отвечаете новым `/oc`.
+
+**Где смотреть результат.** Ответ приходит комментарием от `github-actions` (для строки diff — в тот же тред)
+со ссылкой на лог. Все запуски: [Actions → OpenCode](https://github.com/dmitry343/ai-for-developers-project-387/actions/workflows/opencode.yml).
+В логе только названия инструментов, их число и стоимость: вывод команд туда намеренно не попадает.
+
+**Модель и инструменты.** `opencode/deepseek-v4.1-flash`, `@opencode/cli@2.5.1`, Node 24, а также mise, PHP и Composer тех же версий,
+что в CI: без них агент не может выполнить `mise run check`. Скиллы `mattpocock/skills` ставятся в `~/.agents/skills`
+в последней версии. При совпадении имён OpenCode берёт закреплённую копию из `.agents/skills` репозитория.
+
+**Секреты** (Settings → Secrets and variables → Actions):
+
+| Секрет | Назначение |
+| --- | --- |
+| `OPENCODE_API_KEY` | доступ к модели |
+| `AGENT_GITHUB_TOKEN` | отправка веток и создание PR; fine-grained токен только на этот репозиторий, Contents и Pull requests — Read and write |
+
+`GITHUB_TOKEN` выдаёт сам GitHub: `contents: read`, `issues: write`, `pull-requests: write`. Через него (`GH_TOKEN`) идут
+комментарии и работа с Issues. Ветки и PR создаёт отдельный токен, потому что на события от `GITHUB_TOKEN` CI сам не запускается.
+Автор коммитов — `opencode-agent`.
+
+**Ограничения доступа:**
+
+- Запускает только `dmitry343`; боты и остальные пользователи игнорируются. PR из fork отклоняются до шагов с секретами.
+- На один issue или PR — один запуск одновременно, остальные ждут в очереди. Агент останавливается через 45 минут, задание — через 60.
+- Вопросы в интерактивном режиме запрещены через `OPENCODE_CONFIG_CONTENT`.
+- [`opencode.json`](opencode.json) запрещает файловым инструментам каталоги вне репозитория, кроме `~/.agents/skills/*`.
+  Он действует и при локальном запуске OpenCode. Это не песочница: команды shell OpenCode проверяет лишь приблизительно.
+- Агент видит оба секрета и читает чужие комментарии, а запреты «не отправлять в `main`» и «не сливать PR» заданы
+  инструкцией, не технически. Перед вызовом просматривайте обсуждение, а `main` защитите правилом в Settings → Rules.
+- `AGENT_GITHUB_TOKEN` без права Workflows не может отправить изменения в `.github/workflows/`.
+
+Комментарии в issues и обсуждении PR обрабатывает версия workflow из `main`, поэтому его изменения начинают действовать после слияния.
+
 ### Разработка: SPA и прокси `/api`
 
 Фронтенд — SPA (`ssr: false`, [ADR-0004](docs/adr/0004-spa-frontend-single-frankenphp-process.md)):
