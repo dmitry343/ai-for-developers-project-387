@@ -46,10 +46,11 @@ jobs:
       # Only for the list of open issues: the agent compares its findings with them.
       issues: read
     # The attempt that ran the audit names the artifacts. "Re-run failed jobs" repeats only `publish` in a new attempt
-    # and keeps these outputs, so it still finds the artifacts of the audit.
+    # and keeps these outputs, so it still finds the artifacts of the audit. The `github` context, not `env`: it is
+    # certainly available here. Keep the names equal to ARTIFACT_REPORT and ARTIFACT_AUDIT below.
     outputs:
-      report-artifact: ${{ env.ARTIFACT_REPORT }}
-      audit-artifact: ${{ env.ARTIFACT_AUDIT }}
+      report-artifact: lighthouse-report-${{ github.run_id }}-${{ github.run_attempt }}
+      audit-artifact: opencode-audit-${{ github.run_id }}-${{ github.run_attempt }}
       failure-reason: ${{ steps.failed.outputs.reason }}
     env:
       APP_URL: ${{ vars.APP_URL }}
@@ -388,7 +389,7 @@ jobs:
           if ! node scripts/opencode/audit.mjs plan "$audit/answer.md" "$audit/analyzed-report.json" "$audit/issues.json" \
             "$DEMO" "$audit/plan.json" 2> "$audit/plan.err"; then
             {
-              echo '### ❌ Находки не разобраны'
+              echo '### ❌ Аудит не выполнен: ответ агента не разобран'
               echo
               cat "$audit/plan.err"
               echo

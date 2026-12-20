@@ -160,7 +160,9 @@ export function planIssues({ findings, report, issues, demo = false, limit = ISS
   const seen = new Set()
   for (const finding of list) {
     const audit = typeof finding?.audit === 'string' ? finding.audit : ''
-    const skip = (reason, issue = null) => skipped.push({ audit: audit || '(нет)', reason, issue: issue && issue.number })
+    // The ID comes from the model: anything but a plain ID is not shown in the report issue and the summary.
+    const shown = /^[a-z0-9-]{1,80}$/.test(audit) ? audit : '(неверный ID)'
+    const skip = (reason, issue = null) => skipped.push({ audit: shown, reason, issue: issue && issue.number })
     if (!failing.has(audit)) {
       skip(audit === DEMO_AUDIT ? 'учебная находка в обычном запуске' : 'такой непройденной проверки нет в отчёте')
       continue
@@ -344,11 +346,13 @@ function main([command, ...args]) {
         }
       }
       const created = (read('created.ndjson', false) ?? '').split('\n').filter(Boolean).map((line) => JSON.parse(line))
+      // An answer without usable findings means no audit, not a failed publication: the plan writes why to plan.err.
+      const unparsed = (read('plan.err', false) ?? '').trim()
       process.stdout.write(
         reportBody({
-          status: env.STATUS,
+          status: unparsed ? 'audit_failed' : env.STATUS,
           // plan.err exists after every plan, empty when it succeeded.
-          reason: (read('plan.err', false) || env.REASON || '').trim(),
+          reason: unparsed ? `ответ агента не разобран: ${unparsed}` : (env.REASON ?? '').trim(),
           url: env.APP_URL,
           runUrl: env.RUN_URL,
           runDate: env.RUN_DATE,

@@ -101,7 +101,13 @@ test('findings come from the last json block of the answer', () => {
 
 test('a new finding becomes an issue; facts it claims are checked against the report', () => {
   const plan = planIssues({
-    findings: [finding('meta-description'), finding('document-title'), finding('made-up'), finding('meta-description')],
+    findings: [
+      finding('meta-description'),
+      finding('document-title'),
+      finding('made-up'),
+      finding('meta-description'),
+      finding(`x\` @someone ${'y'.repeat(100)}`),
+    ],
     report: report(),
     issues: [],
   })
@@ -115,6 +121,7 @@ test('a new finding becomes an issue; facts it claims are checked against the re
       ['document-title', 'такой непройденной проверки нет в отчёте'],
       ['made-up', 'такой непройденной проверки нет в отчёте'],
       ['meta-description', 'повтор в ответе агента'],
+      ['(неверный ID)', 'такой непройденной проверки нет в отчёте'],
     ],
   )
 })
@@ -227,6 +234,17 @@ test('the command line: check fails on a broken report, plan fails on an answer 
     const answer = file('b.md', '```json\n{"findings": [{"audit": "meta-description", "title": "Описание"}]}\n```')
     assert.equal(run('plan', answer, join(temp, 'ok.json'), issues, 'false', out).status, 0)
     assert.equal(JSON.parse(readFileSync(out, 'utf8')).create[0].audit, 'meta-description')
+
+    // The report issue: an answer that the plan could not parse is a failed audit, not a failed publication.
+    const dir = join(temp, 'audit')
+    mkdirSync(dir)
+    writeFileSync(join(dir, 'plan.err'), 'в ответе агента нет блока ```json с находками\n')
+    const env = { PATH: process.env.PATH, STATUS: 'publish_failed', RUN_URL: 'https://github.test/run/1', RUN_DATE: 'сегодня' }
+    const body = spawnSync(process.execPath, [script, 'report', dir], { env, encoding: 'utf8' }).stdout
+    assert.match(body, /аудит не выполнен[\s\S]*Причина: ответ агента не разобран: в ответе агента нет блока/)
+    writeFileSync(join(dir, 'plan.err'), '')
+    const publish = spawnSync(process.execPath, [script, 'report', dir], { env: { ...env, REASON: 'сбой Issues' }, encoding: 'utf8' })
+    assert.match(publish.stdout, /публикация не завершена\.\*\* сбой Issues/)
   } finally {
     rmSync(temp, { recursive: true })
   }
@@ -347,7 +365,13 @@ test('the workflow keeps its rights and limits', () => {
   // "Re-run failed jobs" repeats `publish` in a new attempt: the names of the artifacts come from the audit attempt.
   assert.doesNotMatch(publish, /run_attempt/)
   assert.match(publish, /ARTIFACT_AUDIT: \$\{\{ needs\.audit\.outputs\.audit-artifact \}\}/)
-  assert.match(audit, /outputs:\n {6}report-artifact: \$\{\{ env\.ARTIFACT_REPORT \}\}\n {6}audit-artifact: \$\{\{ env\.ARTIFACT_AUDIT \}\}/)
+  // Only contexts that GitHub surely allows in the outputs of a job, and the same names as the steps use.
+  const outputs = audit.match(/\n {4}outputs:\n((?: {6}.*\n)+)/)[1]
+  assert.doesNotMatch(outputs, /\$\{\{ env\./)
+  for (const [output, name] of [['report-artifact', 'ARTIFACT_REPORT'], ['audit-artifact', 'ARTIFACT_AUDIT']]) {
+    const value = outputs.match(new RegExp(`${output}: (.*)\\n`))[1]
+    assert.equal(audit.match(new RegExp(`\\n {6}${name}: (.*)\\n`))[1], value, name)
+  }
   assert.match(code, /vars\.APP_URL/)
 
   // The agent gets the model key and nothing else; its tools only read.
