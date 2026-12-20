@@ -15,6 +15,9 @@ defineProps<{
 }>()
 const emit = defineEmits<{ submit: []; edit: [field: keyof GuestDetails] }>()
 const details = defineModel<GuestDetails>({ required: true })
+
+// The server trims the topic and counts characters (not UTF-16 units); the counter follows the same rule.
+const topicLength = computed(() => [...details.value.guestTopic.trim()].length)
 </script>
 
 <template>
@@ -50,9 +53,11 @@ const details = defineModel<GuestDetails>({ required: true })
       <UInput
         v-model="details.guestTopic"
         class="w-full"
-        maxlength="100"
         @update:model-value="emit('edit', 'guestTopic')"
       />
+      <template #help>
+        <span :class="topicLength > 100 ? 'text-error' : ''">{{ topicLength }} / 100</span>
+      </template>
     </UFormField>
     <UFormField
       label="Комментарий"

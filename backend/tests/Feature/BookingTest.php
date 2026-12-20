@@ -9,6 +9,8 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
+use Opis\JsonSchema\Validator;
+use Studio\Gesso\Spec\OpenApiSpecLoader;
 use Symfony\Component\HttpFoundation\Response;
 
 use function Pest\Laravel\getJson;
@@ -90,6 +92,38 @@ test('the topic length is checked after trimming, so surrounding spaces do not c
         ->assertCreated()
         ->assertJsonPath('guestTopic', $topic);
 });
+
+test('the contract allows a topic of 1 to 100 characters after trimming and rejects longer or blank ones', function (string $topic, bool $valid) {
+    /** @var stdClass $contract */
+    $contract = json_decode(
+        json_encode(OpenApiSpecLoader::load('openapi'), JSON_THROW_ON_ERROR),
+        flags: JSON_THROW_ON_ERROR,
+    );
+    $schema = (object) [
+        '$schema' => 'https://json-schema.org/draft/2020-12/schema',
+        '$ref' => '#/components/schemas/CreateMeetingRequest',
+        'components' => $contract->components,
+    ];
+
+    $error = (new Validator)->validate((object) [
+        'start' => '2026-12-07T10:00:00+03:00',
+        'guestName' => 'Анна Иванова',
+        'guestEmail' => 'anna@example.com',
+        'guestTopic' => $topic,
+    ], $schema)->error();
+
+    expect($error === null)->toBe($valid);
+})->with([
+    'one character' => ['Я', true],
+    '100 characters' => [str_repeat('я', times: 100), true],
+    '100 characters with surrounding spaces and line breaks' => ['  '.str_repeat('я', times: 100)." \n", true],
+    '100 characters outside BMP' => [str_repeat('😀', times: 100), true],
+    'blank' => ['   ', false],
+    'spaces and line breaks only' => [" \n\t ", false],
+    '101 characters' => [str_repeat('я', times: 101), false],
+    '101 characters with surrounding spaces' => ['  '.str_repeat('я', times: 101).'  ', false],
+    '101 characters outside BMP' => [str_repeat('😀', times: 101), false],
+]);
 
 test('the comment is optional and empty after trimming means none', function () {
     book(meetingTypeId: 'intro', start: '2026-12-07T10:00:00+03:00')

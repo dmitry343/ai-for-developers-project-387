@@ -231,6 +231,60 @@ test('без темы сервер отвечает 422, ошибка показ
   expect(await meetings.text()).not.toContain(guestName)
 })
 
+test('поле темы не обрезает ввод молча: 101 символ получает 422, а 100 символов с пробелами по краям бронируются', async ({
+  page,
+  request,
+}) => {
+  const meetingType = await createMeetingType(request, {
+    name: unique('Длина темы'),
+    durationMinutes: 30,
+  })
+  const slots = await openMeetingTypePage(page, meetingType.id)
+  const daySlots = slotsOfDay(slots, 2)
+  const start = daySlots[Math.min(3, daySlots.length - 1)]!
+  const guestName = uniqueGuestName('Длина темы')
+
+  await selectDay(page, dayKey(start))
+  await freeTimes(page)
+    .filter({ hasText: time(start) })
+    .click()
+  await page.getByRole('textbox', { name: 'Имя' }).fill(guestName)
+  await page.getByRole('textbox', { name: 'Email' }).fill('topic-length@example.com')
+
+  const topicInput = page.getByRole('textbox', { name: 'Тема встречи' })
+  const tooLongTopic = 'я'.repeat(101)
+  await topicInput.pressSequentially(tooLongTopic)
+  await expect(topicInput).toHaveValue(tooLongTopic)
+
+  const tooLongResponse = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === `/api/meeting-types/${meetingType.id}/meetings` &&
+      response.request().method() === 'POST',
+  )
+  await page.getByRole('button', { name: 'Забронировать' }).click()
+  const rejected = await tooLongResponse
+  expect(rejected.status()).toBe(422)
+  const tooLongError = 'Поле «тема встречи» должно содержать не больше 100 символов.'
+  expect(
+    ((await rejected.json()) as { errors?: { guestTopic?: string[] } }).errors?.guestTopic,
+  ).toEqual([tooLongError])
+  await expect(page.getByText(tooLongError)).toBeVisible()
+
+  // The field keeps the raw value with surrounding spaces; the server trims it and accepts 100 characters.
+  const topic = 'я'.repeat(100)
+  const paddedTopic = `  ${topic}  `
+  await topicInput.fill('')
+  await topicInput.pressSequentially(paddedTopic)
+  await expect(topicInput).toHaveValue(paddedTopic)
+  await expect(page.getByText(tooLongError)).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Забронировать' }).click()
+  await expect(page.getByRole('heading', { name: 'Встреча забронирована' })).toBeVisible()
+  const details = page.locator('dl')
+  await expect(details).toContainText('Тема встречи')
+  await expect(details).toContainText(topic)
+})
+
 test('Гость бронирует встречу без необязательного комментария и видит тему без блока комментария', async ({
   page,
   request,

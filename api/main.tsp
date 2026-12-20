@@ -542,10 +542,11 @@ model CreateMeetingRequest {
 
   /**
    * Topic of the meeting, required plain text; trimmed, at least 1 and at most 100 characters after
-   * trimming. There is no `maxLength` here: OpenAPI measures the raw string, while the server checks
-   * the trimmed one, so a 100-character topic with surrounding spaces is valid.
+   * trimming. Leading and trailing whitespace is allowed and does not count toward the length, so the
+   * limit is expressed as a pattern: OpenAPI cannot measure the trimmed string with `maxLength`.
    */
   @minLength(1)
+  @pattern("^\\s*\\S(?:[\\s\\S]{0,98}\\S)?\\s*$")
   @example("Запуск проекта")
   guestTopic: string;
 
@@ -722,15 +723,6 @@ interface Meetings {
   )
   @opExample(
     #{
-      parameters: #{
-        meetingTypeId: "intro",
-        body: #{
-          start: offsetDateTime.fromISO("2026-12-08T10:00:00+03:00"),
-          guestName: "Анна Иванова",
-          guestEmail: "anna@example.com",
-          guestTopic: "   ",
-        },
-      },
       returnType: #{
         statusCode: 422,
         body: #{
