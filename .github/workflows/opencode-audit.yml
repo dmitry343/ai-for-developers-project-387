@@ -1,5 +1,6 @@
 # Weekly audit of the deployed application: Lighthouse checks vars.APP_URL, the OpenCode agent analyzes the report,
-# and the workflow opens one issue per new finding. See the section "Еженедельный аудит Lighthouse" in README.md.
+# and the workflow opens one issue per new finding. The output of every run, also without new findings or after a failed
+# audit, replaces the body of one report issue: no new comments. See "Еженедельный аудит Lighthouse" in README.md.
 #
 # Two jobs with different rights. `audit` runs Lighthouse and the agent: it has the model key and only reading rights,
 # the agent itself can only read files. `publish` has no model and no key: it checks the findings against the report
@@ -49,6 +50,7 @@ jobs:
     outputs:
       report-artifact: ${{ env.ARTIFACT_REPORT }}
       audit-artifact: ${{ env.ARTIFACT_AUDIT }}
+      failure-reason: ${{ steps.failed.outputs.reason }}
     env:
       APP_URL: ${{ vars.APP_URL }}
       ARTIFACT_REPORT: lighthouse-report-${{ github.run_id }}-${{ github.run_attempt }}
@@ -90,7 +92,8 @@ jobs:
                 echo "\`$APP_URL\` не ответил кодом 200 за 6 минут (последний ответ: \`HTTP $code\`)."
                 echo 'Это не значит, что проблем нет: отчёт не собран, issues не создавались.'
               } >> "$GITHUB_STEP_SUMMARY"
-              touch "$RUNNER_TEMP/explained"
+              echo "приложение недоступно: \`$APP_URL\` не ответил кодом 200 за 6 минут (последний ответ: \`HTTP $code\`)" \
+                > "$RUNNER_TEMP/explained"
               echo "::error::The application did not answer with HTTP 200 in 6 minutes (last: $code)"
               exit 1
             fi
@@ -116,7 +119,7 @@ jobs:
               echo
               echo 'Это не значит, что проблем нет: issues не создавались.'
             } >> "$GITHUB_STEP_SUMMARY"
-            touch "$RUNNER_TEMP/explained"
+            echo "отчёт Lighthouse непригоден: $reason" > "$RUNNER_TEMP/explained"
             echo "::error::$reason"
             exit 1
           fi
@@ -164,8 +167,10 @@ jobs:
             cp "$RUNNER_TEMP/lighthouse/lighthouse.report.json" "$context/report.json"
           fi
           node scripts/opencode/audit.mjs digest "$context/report.json" > "$work/digest.json"
+          # Without the report issue: it holds the output of the previous agent, not a task.
           gh issue list --state open --limit 200 --json number,title,labels \
-            --jq '[.[] | {number, title, labels: [.labels[].name]}]' > "$work/open-issues.json"
+            --jq '[.[] | select(any(.labels[]; .name == "audit:report") | not) | {number, title, labels: [.labels[].name]}]' \
+            > "$work/open-issues.json"
           echo "Failing audits: $(jq -c '[.failingAudits[].id]' "$work/digest.json")"
 
           {
@@ -296,6 +301,7 @@ jobs:
       # Every other failure (a wrong APP_URL, Lighthouse, the agent, the setup) still says in the summary that there was
       # no audit: a red run must not be read as a run without findings.
       - name: Report a failed audit
+        id: failed
         if: failure()
         env:
           FAILED: >-
@@ -304,7 +310,12 @@ jobs:
             || steps.agent.outcome == 'failure' && 'агент OpenCode (ошибка модели, ключ или тайм-аут 15 минут)'
             || 'подготовка окружения' }}
         run: |
-          if [ -f "$RUNNER_TEMP/explained" ]; then exit 0; fi
+          # One line for the report issue: `publish` writes it there.
+          if [ -f "$RUNNER_TEMP/explained" ]; then
+            echo "reason=$(head -n 1 "$RUNNER_TEMP/explained")" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "reason=сбой на шаге: $FAILED" >> "$GITHUB_OUTPUT"
           {
             echo '### ❌ Аудит не выполнен'
             echo
@@ -312,16 +323,17 @@ jobs:
             echo 'Это не значит, что проблем нет: issues не создавались.'
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # A separate job without the model and its key. It runs only after a complete audit: a missing report or answer is a
-  # failure of the run, not an absence of findings.
+  # A separate job without the model and its key. Findings are planned and created only after a complete audit: a missing
+  # report or answer is a failure of the run, not an absence of findings. The report issue is written after a failure too.
   publish:
     needs: audit
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       # The script of the plan.
       contents: read
-      # Search for duplicates, labels and new issues.
+      # Search for duplicates, labels, new issues and the report issue.
       issues: write
     env:
       GH_TOKEN: ${{ github.token }}
@@ -329,6 +341,7 @@ jobs:
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       ARTIFACT_REPORT: ${{ needs.audit.outputs.report-artifact }}
       ARTIFACT_AUDIT: ${{ needs.audit.outputs.audit-artifact }}
+      AUDIT_OK: ${{ needs.audit.result == 'success' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -343,6 +356,7 @@ jobs:
           package-manager-cache: false
 
       - name: Download the analysis
+        if: env.AUDIT_OK == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ env.ARTIFACT_AUDIT }}
@@ -350,6 +364,8 @@ jobs:
 
       # The issues are read right before writing: the concurrency group keeps other audits out meanwhile.
       - name: Plan the issues
+        id: plan
+        if: env.AUDIT_OK == 'true'
         run: |
           audit="$RUNNER_TEMP/audit"
           {
@@ -384,6 +400,8 @@ jobs:
           fi
 
       - name: Create the issues
+        id: create
+        if: env.AUDIT_OK == 'true'
         run: |
           audit="$RUNNER_TEMP/audit"
           plan="$audit/plan.json"
@@ -400,6 +418,7 @@ jobs:
           ensure_label audit:demo c5def5 'Training finding of the Lighthouse audit, nothing to fix'
 
           created=()
+          : > "$audit/created.ndjson"
           count="$(jq '.create | length' "$plan")"
           for ((i = 0; i < count; i++)); do
             node scripts/opencode/audit.mjs body "$plan" "$i" "$audit/context.json" > "$audit/body-$i.md"
@@ -408,6 +427,9 @@ jobs:
             if [ "$(jq -r --argjson i "$i" '.create[$i].demo' "$plan")" = true ]; then labels+=',audit:demo'; fi
             url="$(gh issue create --title "$title" --body-file "$audit/body-$i.md" --label "$labels")"
             echo "Created $url"
+            # Right away: after a failure in the middle the report issue still lists what was created.
+            jq -cn --arg url "$url" --arg audit "$(jq -r --argjson i "$i" '.create[$i].audit' "$plan")" \
+              '{number: ($url | split("/") | last | tonumber), audit: $audit}' >> "$audit/created.ndjson"
             created+=("- $url — $(jq -r --argjson i "$i" '.create[$i].audit' "$plan")")
           done
 
@@ -434,3 +456,38 @@ jobs:
             echo 'Сбой при работе с Issues, подробности — в логе задания. Часть issues могла быть создана: проверьте метку `audit:lighthouse`.'
             echo 'Повторный запуск не создаст дублей уже созданных issues.'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # One issue holds the output of the last run; its body is replaced, so a run never adds a comment.
+      - name: Publish the report issue
+        if: ${{ !cancelled() }}
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          REASON: ${{ needs.audit.outputs.failure-reason }}
+          STATUS: >-
+            ${{ needs.audit.result != 'success' && 'audit_failed'
+            || (steps.plan.outcome != 'success' || steps.create.outcome != 'success') && 'publish_failed'
+            || 'ok' }}
+        run: |
+          audit="$RUNNER_TEMP/audit"
+          mkdir -p "$audit"
+          if [ "$STATUS" = publish_failed ] && [ ! -s "$audit/plan.err" ]; then
+            export REASON='сбой при работе с Issues, часть issues могла быть создана'
+          fi
+          RUN_DATE="$(date -u '+%Y-%m-%d %H:%M UTC')" node scripts/opencode/audit.mjs report "$audit" > "$audit/report.md"
+
+          labels="$(gh label list --limit 200 --json name --jq '.[].name')"
+          if ! grep -qxF audit:report <<< "$labels"; then
+            gh label create audit:report --color bfdadc --description 'Output of the last Lighthouse audit, updated by every run'
+          fi
+          # The oldest open issue with the marker; a closed one is left alone and a new one is opened.
+          number="$(gh issue list --state open --label audit:report --limit 100 --json number,body \
+            --jq '[.[] | select(.body | startswith("<!-- opencode-audit:report -->")) | .number] | min // empty')"
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --body-file "$audit/report.md" > /dev/null
+            echo "Updated the report issue #$number"
+          else
+            url="$(gh issue create --title 'Аудит Lighthouse: последний отчёт' --body-file "$audit/report.md" --label audit:report)"
+            echo "Created the report issue $url"
+            number="${url##*/}"
+          fi
+          echo "Отчёт запуска записан в issue #$number." >> "$GITHUB_STEP_SUMMARY"

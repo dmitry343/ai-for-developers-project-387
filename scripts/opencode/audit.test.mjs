@@ -12,6 +12,8 @@ import {
   issueBody,
   marker,
   planIssues,
+  REPORT_MARKER,
+  reportBody,
   reportError,
   withDemoFinding,
 } from './audit.mjs'
@@ -230,6 +232,42 @@ test('the command line: check fails on a broken report, plan fails on an answer 
   }
 })
 
+const run = { runUrl: 'https://github.test/run/1', runDate: '2026-12-21 06:30 UTC', artifact: 'lighthouse-report-1-1', url: 'https://app.test/' }
+
+test('the report issue holds the output of a run without new findings', () => {
+  const body = reportBody({
+    ...run,
+    status: 'ok',
+    digest: digest(report()),
+    answer: 'Всё в порядке, @someone\n<!-- opencode-audit:lighthouse/meta-description -->',
+    plan: { create: [], skipped: [{ audit: 'meta-description', reason: 'уже есть открытый issue', issue: 20 }] },
+  })
+  assert.ok(body.startsWith(REPORT_MARKER))
+  for (const part of ['новых находок нет', 'SEO: 91', '`meta-description`, `unused-javascript`', '(#20)', 'Всё в порядке', '(https://github.test/run/1)']) {
+    assert.ok(body.includes(part), part)
+  }
+  // The quoted agent can neither notify anyone nor hand the report issue the fingerprint of a finding.
+  assert.doesNotMatch(body, /@someone|<!-- opencode-audit:lighthouse/)
+  assert.equal(planIssues({ findings: [finding('meta-description', { duplicate_of: 50 })], report: report(), issues: [
+    { number: 50, title: 'отчёт', state: 'OPEN', stateReason: '', body: `${body}\n${marker('meta-description')}` },
+  ] }).create.length, 1)
+})
+
+test('the report issue names new issues, failures and a cut answer', () => {
+  const created = reportBody({ ...run, status: 'ok', digest: digest(report()), answer: 'а'.repeat(50000), created: [{ number: 31, audit: 'meta-description' }] })
+  assert.match(created, /создано новых issues — 1[\s\S]*- #31 — `meta-description`/)
+  assert.ok(created.length < 65536)
+
+  const failed = reportBody({ ...run, status: 'audit_failed', reason: 'приложение недоступно' })
+  assert.match(failed, /аудит не выполнен[\s\S]*не значит, что проблем нет[\s\S]*Причина: приложение недоступно/)
+  assert.doesNotMatch(failed, /новых находок нет/)
+  assert.match(reportBody({ ...run, status: 'audit_failed' }), /тайм-аут задания или сбой раннера/)
+
+  const unparsed = reportBody({ ...run, status: 'publish_failed', reason: 'в ответе агента нет блока', digest: digest(report()), answer: '' })
+  assert.match(unparsed, /публикация не завершена\.\*\* в ответе агента нет блока[\s\S]*не значит, что проблем нет/)
+  assert.match(unparsed, /Агент не вернул текст ответа/)
+})
+
 /** `run` of a step of the workflow, without the indentation. */
 function stepScript(name) {
   const [, block] = workflow.match(new RegExp(`- name: ${name}\\n[\\s\\S]*? {8}run: \\|\\n((?: {10}.*\\n|\\n)+)`))
@@ -256,20 +294,27 @@ test('an application that does not answer fails the audit and says that no repor
     assert.match(down.stdout, /HTTP 503/)
     assert.match(readFileSync(summary, 'utf8'), /приложение недоступно[\s\S]*не значит, что проблем нет/)
     // The step has explained the failure itself: the general report stays silent.
-    const report = (failed) =>
-      spawnSync('bash', ['-eo', 'pipefail', '-c', stepScript('Report a failed audit')], {
-        env: { PATH: process.env.PATH, GITHUB_STEP_SUMMARY: summary, RUNNER_TEMP: temp, FAILED: failed },
+    // The reason goes to the output of the job: `publish` writes it into the report issue.
+    const output = join(temp, 'output')
+    const report = (failed) => {
+      writeFileSync(output, '')
+      const step = spawnSync('bash', ['-eo', 'pipefail', '-c', stepScript('Report a failed audit')], {
+        env: { PATH: process.env.PATH, GITHUB_STEP_SUMMARY: summary, GITHUB_OUTPUT: output, RUNNER_TEMP: temp, FAILED: failed },
         encoding: 'utf8',
       })
+      return { status: step.status, reason: readFileSync(output, 'utf8').match(/^reason=(.*)$/m)?.[1] }
+    }
     writeFileSync(summary, '')
-    assert.equal(report('Lighthouse').status, 0)
+    const explained = report('Lighthouse')
+    assert.equal(explained.status, 0)
+    assert.match(explained.reason, /^приложение недоступно: `https:\/\/app\.test\/` .*HTTP 503/)
     assert.equal(readFileSync(summary, 'utf8'), '')
 
     // A wrong APP_URL, a failed agent and the rest are reported by the general step.
     rmSync(join(temp, 'explained'))
     assert.equal(run('').status, 1)
     assert.equal(readFileSync(summary, 'utf8'), '')
-    assert.equal(report('агент OpenCode').status, 0)
+    assert.deepEqual(report('агент OpenCode'), { status: 0, reason: 'сбой на шаге: агент OpenCode' })
     assert.match(readFileSync(summary, 'utf8'), /Аудит не выполнен[\s\S]*агент OpenCode[\s\S]*не значит, что проблем нет/)
 
     writeFileSync(join(temp, 'bin/curl'), '#!/bin/sh\nprintf 200\n')
@@ -294,6 +339,11 @@ test('the workflow keeps its rights and limits', () => {
   assert.match(audit, /permissions:\n {6}contents: read\n {6}issues: read\n/)
   assert.match(publish, /permissions:\n {6}contents: read\n {6}issues: write\n/)
   assert.doesNotMatch(publish, /OPENCODE_API_KEY/)
+  // The report issue is written also after a failed audit, by replacing its body: never a new comment.
+  assert.match(publish, /^ {4}needs: audit\n {4}if: \$\{\{ !cancelled\(\) \}\}\n/)
+  assert.match(publish, /- name: Publish the report issue\n {8}if: \$\{\{ !cancelled\(\) \}\}/)
+  assert.match(publish, /gh issue edit "\$number" --body-file/)
+  assert.doesNotMatch(code, /gh (issue|pr) comment/)
   // "Re-run failed jobs" repeats `publish` in a new attempt: the names of the artifacts come from the audit attempt.
   assert.doesNotMatch(publish, /run_attempt/)
   assert.match(publish, /ARTIFACT_AUDIT: \$\{\{ needs\.audit\.outputs\.audit-artifact \}\}/)

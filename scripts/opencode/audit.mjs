@@ -13,6 +13,11 @@ export const PASS_SCORE = 0.9
 export const ISSUE_LIMIT = 5
 export const LABEL = 'audit:lighthouse'
 export const DEMO_LABEL = 'audit:demo'
+export const REPORT_LABEL = 'audit:report'
+/** Marker of the one issue that holds the output of the last audit. */
+export const REPORT_MARKER = '<!-- opencode-audit:report -->'
+/** The output of the agent in the report issue: the body of an issue holds 65 536 characters at most. */
+const ANSWER_SIZE = 40000
 
 const SCORED = new Set(['binary', 'numeric', 'metricSavings'])
 const SEVERITIES = new Set(['high', 'medium', 'low'])
@@ -128,6 +133,8 @@ const text = (value, size) => (typeof value === 'string' ? neutralize(value.trim
  */
 export function planIssues({ findings, report, issues, demo = false, limit = ISSUE_LIMIT }) {
   const failing = new Map(failingAudits(report).map((audit) => [audit.id, audit]))
+  // The report issue quotes the agent and is no finding: it neither owns a fingerprint nor is a duplicate of one.
+  issues = issues.filter((issue) => !String(issue.body ?? '').startsWith(REPORT_MARKER))
   const byNumber = new Map(issues.map((issue) => [issue.number, issue]))
   const byFingerprint = new Map()
   for (const issue of [...issues].sort((a, b) => b.number - a.number)) {
@@ -236,6 +243,57 @@ export function issueBody(item, { url, runUrl, artifact, fetchTime, lighthouseVe
   return lines.join('\n')
 }
 
+/**
+ * Body of the report issue: the result of the last run, replaced on every run instead of a new comment.
+ * `status`: `ok` (the audit and the publication are complete), `audit_failed` (no usable report or answer) or
+ * `publish_failed` (the answer was not parsed or an issue was not created).
+ */
+export function reportBody(input) {
+  const { status, reason, url, runUrl, runDate, artifact, demo, digest: data, answer, created = [], plan } = input
+  const lines = [
+    REPORT_MARKER,
+    '> Этот issue ведёт workflow `opencode-audit.yml`: после каждого запуска его текст заменяется отчётом последнего',
+    '> запуска, новых комментариев нет. Находки — отдельными issues с меткой `audit:lighthouse`. Прежние отчёты —',
+    '> в [истории запусков](../actions/workflows/opencode-audit.yml) и их артефактах.',
+    '',
+    `## Последний запуск: ${runDate} · [лог](${runUrl})`,
+    '',
+  ]
+  if (status === 'audit_failed') {
+    lines.push(
+      '**Итог: ❌ аудит не выполнен.** Это не значит, что проблем нет: отчёт не собран или не разобран, issues не создавались.',
+      '',
+      `- Причина: ${neutralize(reason) || 'аудит прерван (тайм-аут задания или сбой раннера), подробности в логе'}`,
+      `- Адрес: ${url || 'не задан'}`,
+    )
+    return `${lines.join('\n')}\n`
+  }
+  const count = created.length
+  const verdict =
+    status === 'publish_failed'
+      ? `**Итог: ⚠️ публикация не завершена.** ${neutralize(reason) || 'Подробности в логе.'} Это не значит, что проблем нет.`
+      : count > 0
+        ? `**Итог: создано новых issues — ${count}.**`
+        : '**Итог: ✅ новых находок нет.** Отчёт полный, агент разобрал его, issues не создавались.'
+  lines.push(verdict, '', `- Адрес: ${url}`)
+  if (data) lines.push(`- Lighthouse ${data.lighthouseVersion}, ${data.fetchTime}, артефакт \`${artifact}\``)
+  if (demo) lines.push('- **Учебный запуск:** в отчёт добавлена явно помеченная учебная находка `' + DEMO_AUDIT + '`.')
+  if (data) {
+    lines.push('', '### Оценки', '')
+    for (const category of Object.values(data.categories)) lines.push(`- ${category.title}: ${Math.round(category.score * 100)}`)
+    const failing = data.failingAudits.map((audit) => `\`${audit.id}\``).join(', ')
+    lines.push('', `Непройденные проверки: ${failing || 'нет'}.`)
+  }
+  if (count > 0) lines.push('', '### Новые issues', '', ...created.map((item) => `- #${item.number} — \`${item.audit}\``))
+  if (plan?.skipped?.length > 0) {
+    lines.push('', '### Пропущенные находки', '')
+    for (const item of plan.skipped) lines.push(`- \`${item.audit}\`: ${item.reason}${item.issue ? ` (#${item.issue})` : ''}`)
+  }
+  const text = neutralize(answer).trim()
+  lines.push('', '### Вывод агента', '', text ? cut(text, ANSWER_SIZE) : 'Агент не вернул текст ответа.')
+  return `${lines.join('\n')}\n`
+}
+
 function main([command, ...args]) {
   const json = (file) => JSON.parse(readFileSync(file, 'utf8'))
   switch (command) {
@@ -274,8 +332,38 @@ function main([command, ...args]) {
       process.stdout.write(issueBody(plan.create[Number(args[1])], json(args[2])))
       return 0
     }
+    // report <dir> with the environment of the step: see "Publish the report" in the workflow.
+    case 'report': {
+      const { env } = process
+      const read = (name, parse = true) => {
+        try {
+          const content = readFileSync(`${args[0]}/${name}`, 'utf8')
+          return parse ? JSON.parse(content) : content
+        } catch {
+          return undefined
+        }
+      }
+      const created = (read('created.ndjson', false) ?? '').split('\n').filter(Boolean).map((line) => JSON.parse(line))
+      process.stdout.write(
+        reportBody({
+          status: env.STATUS,
+          // plan.err exists after every plan, empty when it succeeded.
+          reason: (read('plan.err', false) || env.REASON || '').trim(),
+          url: env.APP_URL,
+          runUrl: env.RUN_URL,
+          runDate: env.RUN_DATE,
+          artifact: env.ARTIFACT_REPORT,
+          demo: env.DEMO === 'true',
+          digest: read('digest.json'),
+          answer: read('answer.md', false),
+          created,
+          plan: read('plan.json'),
+        }),
+      )
+      return 0
+    }
     default:
-      process.stderr.write('usage: audit.mjs check|demo|digest|plan|body ...\n')
+      process.stderr.write('usage: audit.mjs check|demo|digest|plan|body|report ...\n')
       return 2
   }
 }
