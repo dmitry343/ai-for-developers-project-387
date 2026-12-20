@@ -203,6 +203,75 @@ mise run hooks:install   # hk install --mise: хук запускает hk че�
 Сторонние actions закреплены по полному SHA коммита с версией в комментарии, токен workflow
 только на чтение (`contents: read`). Файл `hexlet-check.yml` — отдельная проверка Хекслета, его не изменяем.
 
+### Браузерная проверка pull requests
+
+[`.github/workflows/browser-check.yml`](.github/workflows/browser-check.yml) проверяет в браузере работающую версию каждого PR:
+собирает Docker-образ из последнего коммита ветки, запускает свежий контейнер с настоящим backend и пустой БД и
+прогоняет против него e2e-тесты (`mise run test:e2e:docker`, см. «Запуск в Docker»).
+
+- **Запуск.** Событие `pull_request`: `opened`, `synchronize` (каждый новый push) и `reopened`. Новый push отменяет незаконченную
+  проверку того же PR. На Release PR запуск нужно одобрить вручную, как и CI.
+- **Коммит.** Checkout идёт по `github.event.pull_request.head.sha`. Задания `check` и `docker` по событию `pull_request` проверяют
+  временный merge-коммит, его SHA в ветке нет. Если `git rev-parse HEAD` не равен SHA из события, проверка падает до запуска тестов.
+- **Настоящий API.** Тест с подменённым ответом API помечен тегом `@stubbed-api` и в эту проверку не входит; его выполняют `check` и
+  `docker`. Помечайте так каждый новый тест, который использует `page.route` для `/api/*`.
+- **Независимость.** Отдельный раннер, без модели и без секретов; `GITHUB_TOKEN` только на чтение (`contents: read`).
+- **Trace** записывается для каждого теста, в том числе успешного. Если тесты не запустились или у какого-то нет trace, проверка падает.
+
+**Артефакт** `browser-check-<SHA>-<номер попытки>` публикуется и после успеха, и после падения и хранится 30 дней:
+
+| Файл | Содержимое |
+| --- | --- |
+| `verification.json` | номер PR, ожидаемый (`expected_sha`) и фактический (`actual_sha`) SHA, ссылка на прогон, итог (`result`), число тестов и trace |
+| `report/` | HTML-отчёт Playwright со встроенными trace |
+| `results.json` | тот же отчёт в JSON |
+| `traces/` | `trace.zip` каждого теста в папке с его названием |
+
+`verification.json` виден и без скачивания: он выводится в Summary прогона.
+
+**Перед слиянием** сверьте SHA и посмотрите отчёт (нужны `gh` и `jq`; команды выполняются по порядку в одном терминале в корне репозитория):
+
+1. Возьмите последний коммит PR и скачайте артефакт именно для него. Номер PR и попытки подставьте свои; если артефакта нет,
+   проверка этого коммита ещё не закончилась.
+
+   ```bash
+   pr=13
+   sha="$(gh pr view "$pr" --json headRefOid --jq .headRefOid)"
+   dir="$(mktemp -d)"
+   gh run download --name "browser-check-$sha-1" --dir "$dir"
+   ```
+
+2. Сверьте SHA и итог. Команда печатает `true`, только если проверен этот коммит и все тесты прошли:
+
+   ```bash
+   jq --arg sha "$sha" '.expected_sha == $sha and .actual_sha == $sha and .result == "success"' "$dir/verification.json"
+   ```
+
+   Посмотрите и на `tests.flaky`: это тесты, которые прошли только со второй попытки.
+
+3. Откройте отчёт: в каждом тесте есть раздел Traces с шагами, снимками страницы и запросами к API.
+
+   ```bash
+   npm --prefix frontend exec -- playwright show-report "$dir/report"
+   ```
+
+   Отдельный `trace.zip` открывает `playwright show-trace` или <https://trace.playwright.dev>.
+
+4. Сливайте с тем же SHA: если после проверки в ветку что-то отправили, GitHub откажет.
+
+   ```bash
+   gh pr merge "$pr" --squash --match-head-commit "$sha"
+   ```
+
+Без терминала: вкладка Checks в PR → Browser Check → Summary; `actual_sha` должен совпасть с последним коммитом на вкладке Commits.
+
+**Ограничения:**
+
+- GitHub берёт workflow, тесты и скрипты из самого PR. Изменения в `.github/workflows/`, `frontend/e2e/`,
+  `frontend/playwright.config.ts`, `scripts/docker-e2e.sh`, `mise.toml` и `Dockerfile` проверяйте в diff: ими PR может ослабить собственную проверку.
+- Задание `browser` не входит в обязательные проверки ruleset `Protect main`: красный результат сам по себе слияние не блокирует.
+- Проверяется коммит ветки без слияния с `main`. Ruleset требует актуальную ветку, поэтому к моменту слияния это то же содержимое.
+
 ### Релизы (release-please)
 
 У приложения одна версия ([ADR-0007](docs/adr/0007-single-app-version-release-please-squash.md)).

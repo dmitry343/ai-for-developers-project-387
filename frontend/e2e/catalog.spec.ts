@@ -44,7 +44,8 @@ test('Тип встречи, созданный Владельцем, появл
   await expect(page.getByRole('list').getByRole('listitem').last()).toContainText(meetingType.name)
 })
 
-test('при ошибке загрузки каталога Гость видит сообщение и загружает его снова кнопкой «Повторить»', async ({
+// The tag excludes the test from .github/workflows/browser-check.yml, which allows no stubbed API.
+test('при ошибке загрузки каталога Гость видит сообщение и загружает его снова кнопкой «Повторить» @stubbed-api', async ({
   page,
 }) => {
   // The only stubbed response of the suite: the backend cannot be made to fail on demand.
