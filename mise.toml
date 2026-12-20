@@ -118,10 +118,10 @@ dir = "frontend"
 run = "npm run build"
 
 [tasks.check]
-description = "Every check: PHP and Composer versions, API contract, composer check, npm run check and e2e tests"
+description = "Every check: PHP and Composer versions, API contract, composer check, npm run check, OpenCode budget and e2e tests"
 depends = ["check:env"]
 # test:e2e runs after the parallel checks: its `nuxt build` and `nuxt typecheck` both write frontend/.nuxt/.
-run = [{ tasks = ["check:api", "check:backend", "check:frontend", "check:docker"] }, { task = "test:e2e" }]
+run = [{ tasks = ["check:api", "check:backend", "check:frontend", "check:docker", "check:opencode"] }, { task = "test:e2e" }]
 
 [tasks."check:api"]
 description = "TypeSpec format, OpenAPI and SDK up to date with TypeSpec, vacuum lint of OpenAPI"
@@ -145,6 +145,10 @@ run = "npm run check"
 [tasks."check:docker"]
 description = "Dockerfile version ARGs equal the pins in mise.toml (no Docker needed)"
 run = "scripts/check-docker-versions.sh"
+
+[tasks."check:opencode"]
+description = "Tests of the run budget and the report of .github/workflows/opencode.yml (no network, no model)"
+run = "node --test scripts/opencode/*.test.mjs"
 
 # Docker tasks need a running Docker daemon; they are not part of `check` and run in the CI job `docker`.
 [tasks."docker:smoke"]

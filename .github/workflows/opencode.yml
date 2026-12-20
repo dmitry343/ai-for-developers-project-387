@@ -1,9 +1,13 @@
 # Runs the OpenCode agent when the repository owner starts a comment with `/oc` or `/opencode`.
-# Works in issues, in the pull request conversation and in review comments on diff lines; the agent's final
-# message is posted to the same thread. See the section "OpenCode в GitHub Actions" in README.md.
+# Works in issues, in the pull request conversation and in review comments on diff lines; the job `report` posts the
+# agent's final message to the same thread. See the section "OpenCode в GitHub Actions" in README.md.
+#
+# A pull request has a budget of three admitted runs, counted by scripts/opencode/budget.mjs from the history of this
+# workflow: `run-name`, the job name `opencode` and the step "Check the pull request budget" are its format.
 #
 # Comment texts never appear in `${{ }}` inside `run`: scripts read them with jq from the event file or the API.
 name: OpenCode
+run-name: "OpenCode #${{ github.event.issue.number || github.event.pull_request.number }}"
 
 on:
   issue_comment:
@@ -11,7 +15,7 @@ on:
   pull_request_review_comment:
     types: [created]
 
-# No permissions at the workflow level: the only job requests exactly what it needs.
+# No permissions at the workflow level: every job requests exactly what it needs.
 permissions: {}
 
 defaults:
@@ -40,18 +44,31 @@ jobs:
         github.event.pull_request.head.repo.full_name == github.repository
       )
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # More than the time limits of all steps together (31 minutes of preparation and 50 of the agent): a slow step
+    # fails by its own limit and leaves a clear reason, and the job is cancelled only from outside.
+    timeout-minutes: 85
     # One run per issue or pull request; a running agent is never cancelled halfway. Set on the job, not on the
     # workflow: a comment without a command skips the job and so never enters the queue.
+    # The budget relies on it: parallel commands count the attempts one after another.
     concurrency:
       group: opencode-${{ github.event.issue.number || github.event.pull_request.number }}
       cancel-in-progress: false
       # Waiting commands queue up; by default a third one would silently replace the second.
       queue: max
     permissions:
+      # The history of runs for the budget.
+      actions: read
       contents: read
       issues: write
       pull-requests: write
+    outputs:
+      detail: ${{ steps.target.outputs.detail || steps.key.outputs.detail || steps.budget.outputs.detail || steps.copy.outputs.detail }}
+      exhausted: ${{ steps.budget.outputs.exhausted }}
+      used: ${{ steps.budget.outputs.used }}
+      limit: ${{ steps.budget.outputs.limit }}
+      agent_outcome: ${{ steps.agent.outcome }}
+      agent_reason: ${{ steps.agent.outputs.reason }}
+      answer: ${{ steps.agent.outputs.answer }}
     env:
       NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
       # mise installs tools only from the URLs and checksums recorded in mise.lock.
@@ -59,6 +76,7 @@ jobs:
     steps:
       - name: Check the pull request
         id: target
+        timeout-minutes: 2
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -67,10 +85,11 @@ jobs:
           ref="$(jq -r '.repository.default_branch' "$GITHUB_EVENT_PATH")"
 
           if jq -e '.pull_request // .issue.pull_request' "$GITHUB_EVENT_PATH" > /dev/null; then
+            echo 'pull=true' >> "$GITHUB_OUTPUT"
             gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" > "$work/pull.json"
             # A deleted fork has no head repository: that is refused too.
             if [ "$(jq -r '.head.repo.full_name // ""' "$work/pull.json")" != "$GITHUB_REPOSITORY" ]; then
-              echo 'Запуск отклонён: PR открыт из fork, а агент работает с секретами репозитория.' > "$work/result.md"
+              echo 'detail=PR открыт из fork, а агент работает с секретами репозитория' >> "$GITHUB_OUTPUT"
               echo '::error::Pull requests from forks are not allowed'
               exit 1
             fi
@@ -81,7 +100,44 @@ jobs:
           fi
           echo "ref=refs/heads/$ref" >> "$GITHUB_OUTPUT"
 
+      # Before the budget: a missing key does not spend an attempt.
+      - name: Check the model key
+        id: key
+        timeout-minutes: 1
+        env:
+          HAS_KEY: ${{ secrets.OPENCODE_API_KEY != '' }}
+        run: |
+          if [ "$HAS_KEY" != true ]; then
+            echo 'detail=в секретах репозитория нет OPENCODE_API_KEY' >> "$GITHUB_OUTPUT"
+            echo '::error::The secret OPENCODE_API_KEY is missing'
+            exit 1
+          fi
+
+      # From the default branch: the agent can push to the branch of the pull request and could change the limit there.
+      # In a directory of its own: a sparse checkout makes a partial clone (`blob:none`), and "Checkout repository" would
+      # reuse it and leave the agent without old versions of files. That step deletes this directory.
+      - name: Checkout the budget script
+        if: steps.target.outputs.pull == 'true'
+        timeout-minutes: 2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: .opencode-budget
+          sparse-checkout: scripts/opencode
+          persist-credentials: false
+
+      # Success of this step spends an attempt, whatever happens next. It stays in the job of the agent: a separate job
+      # would not be repeated by "Re-run failed jobs", and the agent would start without the check.
+      - name: Check the pull request budget
+        id: budget
+        if: steps.target.outputs.pull == 'true'
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .opencode-budget/scripts/opencode/budget.mjs
+
       - name: Setup Node
+        timeout-minutes: 2
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -89,9 +145,11 @@ jobs:
 
       # Before checkout and without secrets: neither the branch's files nor tokens are available to these installers.
       - name: Install OpenCode
+        timeout-minutes: 3
         run: npm install --global @opencode/cli@2.5.1
 
       - name: Install skills
+        timeout-minutes: 3
         run: |
           npx --yes skills@latest add mattpocock/skills --skill '*' --agent opencode --global --yes
           for skill in to-spec to-tickets implement-spec; do
@@ -99,15 +157,31 @@ jobs:
           done
 
       - name: Checkout repository
+        timeout-minutes: 2
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.target.outputs.ref }}
           fetch-depth: 0
           persist-credentials: false
 
+      # The agent needs every tracked file and the whole history.
+      - name: Check the working copy
+        id: copy
+        timeout-minutes: 1
+        run: |
+          absent="$({ git ls-files --deleted; git ls-files -t | sed -n 's/^S //p'; } | sort -u | wc -l)"
+          objects="$(git rev-list --objects --all --missing=print | sed -n '/^?/p' | wc -l)"
+          partial="$(git config remote.origin.promisor || true)"
+          if [ "$((absent + objects))" != 0 ] || [ "$partial" = true ]; then
+            echo "detail=неполная рабочая копия: нет файлов — $((absent)), объектов истории — $((objects))" >> "$GITHUB_OUTPUT"
+            echo "::error::Incomplete working copy: $((absent)) files and $((objects)) objects are missing"
+            exit 1
+          fi
+
       # The same toolchain as in ci.yml: AGENTS.md lets the agent commit only after `mise run check`.
       # Project dependencies are not installed here; the agent runs `mise run setup` when it changes code.
       - name: Setup mise
+        timeout-minutes: 3
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: 2026.12.3
@@ -116,6 +190,7 @@ jobs:
 
       - name: Read pinned PHP and Composer versions
         id: versions
+        timeout-minutes: 1
         run: |
           php="$(mise config get -f mise.toml vars.php)"
           composer="$(mise config get -f mise.toml vars.composer)"
@@ -123,6 +198,7 @@ jobs:
           echo "composer=$composer" >> "$GITHUB_OUTPUT"
 
       - name: Setup PHP and Composer
+        timeout-minutes: 5
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: ${{ steps.versions.outputs.php }}
@@ -134,6 +210,7 @@ jobs:
 
       # The helper reads the token from the environment of the agent step: nothing is written to disk.
       - name: Configure Git
+        timeout-minutes: 1
         run: |
           git config user.name opencode-agent
           git config user.email opencode-agent@users.noreply.github.com
@@ -144,6 +221,7 @@ jobs:
           echo '/.worktrees/' >> .git/info/exclude
 
       - name: Build the prompt
+        timeout-minutes: 2
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -238,6 +316,9 @@ jobs:
 
       # The event stream holds tool output, so it goes to a file and never to the public log.
       - name: Run OpenCode
+        id: agent
+        # 46 minutes of `timeout` below plus the processing of the answer.
+        timeout-minutes: 50
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           GH_TOKEN: ${{ github.token }}
@@ -247,16 +328,25 @@ jobs:
         run: |
           work="$RUNNER_TEMP/opencode"
           status=0
-          # Shorter than the job timeout: an interrupted run still reports what it has.
+          SECONDS=0
+          # Shorter than the timeout of the step: an interrupted run still reports what it has.
           # Without --title OpenCode sends the prompt to a second model just to name the session.
           timeout --kill-after=60s 45m \
             opencode run --standalone --auto --archived --format json --model opencode/deepseek-v4.1-flash \
             --title "OpenCode #$NUMBER" \
             < "$work/prompt.md" > "$work/events.ndjson" 2> "$work/stderr.log" || status=$?
 
+          # 124: stopped by `timeout`; 137: killed by it later, but also by the kernel when the memory is over.
+          if [ "$status" = 124 ] || { [ "$status" = 137 ] && [ "$SECONDS" -ge 2700 ]; }; then
+            echo 'reason=timeout' >> "$GITHUB_OUTPUT"
+          elif [ "$status" != 0 ]; then
+            echo 'reason=agent_failed' >> "$GITHUB_OUTPUT"
+          fi
+
           # The answer is the text of the last message that has any. Comments are not masked by GitHub the way logs are,
-          # so the secrets are cut out here. 60000 characters fit into the 65536 limit of a comment.
-          jq -Rrn --arg status "$status" '
+          # so the secrets are cut out here; GitHub also drops an output that contains a secret.
+          # 60000 characters fit into the 65536 limit of a comment, 100000 bytes into an environment variable (128 KiB).
+          jq -Rrn '
             def redact: reduce (
                 $ENV.OPENCODE_API_KEY, $ENV.GH_TOKEN, $ENV.AGENT_GITHUB_TOKEN
                 | select(. != null and . != "") | ., @base64, ("x-access-token:" + . | @base64)
@@ -266,13 +356,18 @@ jobs:
             | ([$texts[] | select(.messageID == $texts[-1].messageID) | .text] | join("\n\n")) as $answer
             | ([$events[] | select(.type == "error") | .error.message] | last) as $error
             | [
-                (if $status == "124" or $status == "137" then "⚠️ Агент остановлен по таймауту."
-                 elif $status != "0" then "⚠️ Агент завершился с ошибкой (код \($status))." else empty end),
                 (if $error then "```text\n\($error)\n```" else empty end),
                 (if $answer != "" then $answer else "Агент не вернул текст ответа." end)
               ]
             | join("\n\n") | redact | .[0:60000]
+            | until(utf8bytelength <= 100000; .[0:(length * 0.9 | floor)])
           ' "$work/events.ndjson" > "$work/result.md"
+          delimiter="answer-$(openssl rand -hex 16)"
+          {
+            echo "answer<<$delimiter"
+            cat "$work/result.md"
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
 
           # Only names and counters: arguments and output of tools stay out of the log.
           jq -Rrn '
@@ -284,23 +379,53 @@ jobs:
           echo "Exit code: $status, stderr lines: $(wc -l < "$work/stderr.log")"
           exit "$status"
 
-      - name: Publish the answer
-        if: always()
+  # A separate job on its own runner, without the model and its key: it has its own time after a timeout or a cancelled
+  # run of the agent. `always()` starts it after a cancellation too; only "Force cancel" skips it.
+  report:
+    needs: opencode
+    if: always() && needs.opencode.result != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    env:
+      NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+    steps:
+      - name: Checkout the report script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: scripts/opencode
+          persist-credentials: false
+
+      - name: Publish the result
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULT: ${{ needs.opencode.result }}
+          EXHAUSTED: ${{ needs.opencode.outputs.exhausted }}
+          USED: ${{ needs.opencode.outputs.used }}
+          LIMIT: ${{ needs.opencode.outputs.limit }}
+          AGENT_OUTCOME: ${{ needs.opencode.outputs.agent_outcome }}
+          AGENT_REASON: ${{ needs.opencode.outputs.agent_reason }}
+          ANSWER: ${{ needs.opencode.outputs.answer }}
+          DETAIL: ${{ needs.opencode.outputs.detail }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
         run: |
-          work="$RUNNER_TEMP/opencode"
-          mkdir -p "$work"
-          if [ ! -s "$work/result.md" ]; then
-            echo '⚠️ Запуск прерван до ответа агента.' > "$work/result.md"
+          # The head of the pull request now, after possible pushes of the agent; in an issue, the default branch.
+          if jq -e '.pull_request // .issue.pull_request' "$GITHUB_EVENT_PATH" > /dev/null; then
+            SHA="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .head.sha)" || SHA=
+          else
+            SHA="$GITHUB_SHA"
           fi
-          printf '\n\n---\n[Лог запуска](%s)\n' "$RUN_URL" >> "$work/result.md"
+          export SHA
+          node scripts/opencode/report.mjs > "$RUNNER_TEMP/report.md"
 
           endpoint="issues/$NUMBER/comments"
           if [ "$GITHUB_EVENT_NAME" = pull_request_review_comment ]; then
             # Replies are accepted only for the first comment of a thread.
             endpoint="pulls/$NUMBER/comments/$(jq -r '.comment.in_reply_to_id // .comment.id' "$GITHUB_EVENT_PATH")/replies"
           fi
-          jq -n --rawfile body "$work/result.md" '{body: $body}' |
+          jq -n --rawfile body "$RUNNER_TEMP/report.md" '{body: $body}' |
             gh api --method POST "repos/$GITHUB_REPOSITORY/$endpoint" --input - --jq .html_url
