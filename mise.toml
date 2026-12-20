@@ -147,7 +147,7 @@ description = "Dockerfile version ARGs equal the pins in mise.toml (no Docker ne
 run = "scripts/check-docker-versions.sh"
 
 [tasks."check:opencode"]
-description = "Tests of the run budget and the report of .github/workflows/opencode.yml (no network, no model)"
+description = "Tests of the OpenCode scripts: run budget and report of opencode.yml, Lighthouse audit (no network, no model)"
 run = "node --test scripts/opencode/*.test.mjs"
 
 # Docker tasks need a running Docker daemon; they are not part of `check` and run in the CI job `docker`.
