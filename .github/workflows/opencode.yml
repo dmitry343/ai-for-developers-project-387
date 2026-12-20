@@ -44,7 +44,7 @@ jobs:
         github.event.pull_request.head.repo.full_name == github.repository
       )
     runs-on: ubuntu-24.04
-    # More than the time limits of all steps together (30 minutes of preparation and 50 of the agent): a slow step
+    # More than the time limits of all steps together (31 minutes of preparation and 50 of the agent): a slow step
     # fails by its own limit and leaves a clear reason, and the job is cancelled only from outside.
     timeout-minutes: 85
     # One run per issue or pull request; a running agent is never cancelled halfway. Set on the job, not on the
@@ -62,7 +62,7 @@ jobs:
       issues: write
       pull-requests: write
     outputs:
-      detail: ${{ steps.target.outputs.detail || steps.key.outputs.detail }}
+      detail: ${{ steps.target.outputs.detail || steps.key.outputs.detail || steps.budget.outputs.detail || steps.copy.outputs.detail }}
       exhausted: ${{ steps.budget.outputs.exhausted }}
       used: ${{ steps.budget.outputs.used }}
       limit: ${{ steps.budget.outputs.limit }}
@@ -114,12 +114,15 @@ jobs:
           fi
 
       # From the default branch: the agent can push to the branch of the pull request and could change the limit there.
+      # In a directory of its own: a sparse checkout makes a partial clone (`blob:none`), and "Checkout repository" would
+      # reuse it and leave the agent without old versions of files. That step deletes this directory.
       - name: Checkout the budget script
         if: steps.target.outputs.pull == 'true'
         timeout-minutes: 2
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
+          path: .opencode-budget
           sparse-checkout: scripts/opencode
           persist-credentials: false
 
@@ -131,7 +134,7 @@ jobs:
         timeout-minutes: 3
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/opencode/budget.mjs
+        run: node .opencode-budget/scripts/opencode/budget.mjs
 
       - name: Setup Node
         timeout-minutes: 2
@@ -160,6 +163,20 @@ jobs:
           ref: ${{ steps.target.outputs.ref }}
           fetch-depth: 0
           persist-credentials: false
+
+      # The agent needs every tracked file and the whole history.
+      - name: Check the working copy
+        id: copy
+        timeout-minutes: 1
+        run: |
+          absent="$({ git ls-files --deleted; git ls-files -t | sed -n 's/^S //p'; } | sort -u | wc -l)"
+          objects="$(git rev-list --objects --all --missing=print | sed -n '/^?/p' | wc -l)"
+          partial="$(git config remote.origin.promisor || true)"
+          if [ "$((absent + objects))" != 0 ] || [ "$partial" = true ]; then
+            echo "detail=неполная рабочая копия: нет файлов — $((absent)), объектов истории — $((objects))" >> "$GITHUB_OUTPUT"
+            echo "::error::Incomplete working copy: $((absent)) files and $((objects)) objects are missing"
+            exit 1
+          fi
 
       # The same toolchain as in ci.yml: AGENTS.md lets the agent commit only after `mise run check`.
       # Project dependencies are not installed here; the agent runs `mise run setup` when it changes code.

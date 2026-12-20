@@ -71,36 +71,51 @@ export async function countSpent({ get, repository, workflow, number, runId, run
   return spent
 }
 
-/** GET with retries: a short failure of the API must not turn away a command. */
-export function client({ url, repository, token, fetch = globalThis.fetch, delay = 2000 }) {
+/** GET with retries: a short failure of the API must not turn away a command. `deadline` limits all requests together. */
+export function client({ url, repository, token, fetch = globalThis.fetch, delay = 2000, deadline }) {
   return async (path) => {
     for (let attempt = 1; ; attempt++) {
       try {
         const response = await fetch(`${url}/repos/${repository}/${path}`, {
           headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}` },
-          signal: AbortSignal.timeout(20_000),
+          signal: AbortSignal.any([AbortSignal.timeout(20_000), ...(deadline ? [deadline] : [])]),
         })
-        if (!response.ok) throw new Error(`GET ${path}: HTTP ${response.status}`)
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
         return await response.json()
       } catch (error) {
-        if (attempt === 3) throw error
+        if (attempt === 3 || deadline?.aborted) {
+          // `fetch` keeps the real reason of a network error in `cause`.
+          throw new Error(`GET ${path}: ${error.cause?.code ?? error.message}`, { cause: error })
+        }
         await new Promise((resolve) => setTimeout(resolve, delay * attempt))
       }
     }
   }
 }
 
-async function main(env) {
+/** The step itself. Returns whether the run is admitted; every refusal leaves its reason in the outputs. */
+export async function main(env, options = {}) {
   const repository = env.GITHUB_REPOSITORY
-  const spent = await countSpent({
-    get: client({ url: env.GITHUB_API_URL, repository, token: env.GH_TOKEN }),
+  // Shorter than the limit of the step (3 minutes), so a slow API leaves a reason too.
+  const deadline = AbortSignal.timeout(120_000)
+  const input = {
+    get: client({ url: env.GITHUB_API_URL, repository, token: env.GH_TOKEN, deadline, ...options }),
     repository,
     // owner/repo/.github/workflows/opencode.yml@refs/heads/main
     workflow: env.GITHUB_WORKFLOW_REF.split('@')[0].split('/').at(-1),
     number: Number(env.NUMBER),
     runId: Number(env.GITHUB_RUN_ID),
     runAttempt: Number(env.GITHUB_RUN_ATTEMPT),
-  })
+  }
+  let spent
+  try {
+    spent = await countSpent(input)
+  } catch (error) {
+    const message = String(error.message).replace(/\s+/g, ' ')
+    appendFileSync(env.GITHUB_OUTPUT, `detail=не удалось прочитать историю запусков GitHub Actions (${message})\n`)
+    console.log(`::error::Cannot read the history of runs: ${message}`)
+    return false
+  }
   const admitted = spent < LIMIT
   const used = admitted ? spent + 1 : spent
   appendFileSync(env.GITHUB_OUTPUT, `exhausted=${!admitted}\nused=${used}\nlimit=${LIMIT}\n`)
@@ -108,8 +123,10 @@ async function main(env) {
     console.log(`Admitted: attempt ${used} of ${LIMIT} for pull request #${env.NUMBER}`)
   } else {
     console.log(`::error::The budget of pull request #${env.NUMBER} is exhausted: ${spent} of ${LIMIT} attempts`)
-    process.exitCode = 1
   }
+  return admitted
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main(process.env)
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  if (!(await main(process.env))) process.exitCode = 1
+}

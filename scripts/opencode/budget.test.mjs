@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
-import { AGENT_JOB, BUDGET_STEP, LIMIT, client, countAdmitted, countSpent, isAdmitted, runTitle } from './budget.mjs'
+import { AGENT_JOB, BUDGET_STEP, LIMIT, client, countAdmitted, countSpent, isAdmitted, main, runTitle } from './budget.mjs'
+import { buildReport } from './report.mjs'
 
 const repository = 'owner/repo'
 const workflow = readFileSync(new URL('../../.github/workflows/opencode.yml', import.meta.url), 'utf8')
@@ -148,6 +151,37 @@ test('the API client retries and then fails', async () => {
   await assert.rejects(client({ ...options, fetch: async () => ({ ok: false, status: 403 }) })('x'), /HTTP 403/)
 })
 
+test('an unreadable history refuses the run and the report names the cause', async () => {
+  const temp = mkdtempSync(join(tmpdir(), 'opencode-budget-'))
+  const network = Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } })
+  const failures = {
+    'HTTP 403': async () => ({ ok: false, status: 403 }),
+    ECONNRESET: () => Promise.reject(network),
+  }
+  try {
+    for (const [cause, fetch] of Object.entries(failures)) {
+      const output = join(temp, cause)
+      const env = {
+        GITHUB_API_URL: 'https://api.test',
+        GITHUB_REPOSITORY: repository,
+        GITHUB_WORKFLOW_REF: `${repository}/.github/workflows/opencode.yml@refs/heads/main`,
+        GITHUB_RUN_ID: '1',
+        GITHUB_RUN_ATTEMPT: '1',
+        GITHUB_OUTPUT: output,
+        NUMBER: '12',
+      }
+      assert.equal(await main(env, { fetch, delay: 0 }), false)
+      const [, detail] = readFileSync(output, 'utf8').match(/^detail=(.+)\n$/)
+      const text = buildReport({ result: 'failure', agentOutcome: 'skipped', detail, sha: 'abc', runUrl: 'url' })
+      assert.match(text, /`infra` — не удалось прочитать историю запусков GitHub Actions/)
+      assert.ok(text.includes(cause), text)
+    }
+  } finally {
+    rmSync(temp, { recursive: true })
+  }
+  assert.ok(workflow.includes('steps.budget.outputs.detail'))
+})
+
 test('the workflow keeps the contract of the history', () => {
   const code = workflow.replace(/^ *#.*\n/gm, '')
   const [, agent] = code.match(/\n {2}opencode:\n([\s\S]*?)\n {2}report:\n/)
@@ -164,6 +198,7 @@ test('the workflow keeps the contract of the history', () => {
   at('cancel-in-progress: false')
   at('queue: max')
   assert.ok(at(`- name: ${BUDGET_STEP}\n`) < at('- name: Run OpenCode\n'))
+  assert.ok(at('- name: Check the working copy\n') < at('- name: Run OpenCode\n'))
   // Nothing after a refused check may run: no status functions and no ignored failures.
   assert.doesNotMatch(agent, /continue-on-error|always\(\)|!cancelled\(\)|failure\(\)/)
   // The limits of the steps fire before the limit of the job.
