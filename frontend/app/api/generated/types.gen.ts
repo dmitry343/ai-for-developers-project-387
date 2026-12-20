@@ -35,6 +35,12 @@ export type CreateMeetingRequest = {
      */
     guestEmail: string;
     /**
+     * Topic of the meeting, required plain text; trimmed, at least 1 and at most 100 characters after
+     * trimming. Leading and trailing whitespace is allowed and does not count toward the length, so the
+     * limit is expressed as a pattern: OpenAPI cannot measure the trimmed string with `maxLength`.
+     */
+    guestTopic: string;
+    /**
      * Optional comment for the owner, plain text with line breaks; empty after trimming means none.
      */
     guestComment?: string;
@@ -131,6 +137,10 @@ export type Meeting = {
      * Guest email as entered.
      */
     guestEmail: string;
+    /**
+     * Topic of the meeting; `null` only for meetings booked before the topic was required.
+     */
+    guestTopic: string | null;
     /**
      * Guest comment; `null` when there is none.
      */

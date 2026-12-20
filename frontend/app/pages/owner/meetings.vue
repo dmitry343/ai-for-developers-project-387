@@ -102,12 +102,23 @@ const now = computed(() => data.value?.receivedAt ?? Date.now())
               </a>
               <p class="text-sm text-muted">{{ meeting.meetingType.name }}</p>
             </div>
-            <p
-              v-if="meeting.guestComment"
-              class="text-sm break-words whitespace-pre-line text-muted"
+            <div
+              v-if="meeting.guestTopic || meeting.guestComment"
+              class="grid min-w-0 content-start gap-1 text-sm"
             >
-              {{ meeting.guestComment }}
-            </p>
+              <div v-if="meeting.guestTopic" class="min-w-0">
+                <p class="text-muted">Тема встречи</p>
+                <p class="break-words whitespace-pre-line text-highlighted">
+                  {{ meeting.guestTopic }}
+                </p>
+              </div>
+              <p
+                v-if="meeting.guestComment"
+                class="min-w-0 break-words whitespace-pre-line text-muted"
+              >
+                {{ meeting.guestComment }}
+              </p>
+            </div>
           </li>
         </ul>
       </section>

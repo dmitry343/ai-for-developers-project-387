@@ -28,6 +28,7 @@ final class CreateMeetingRequest extends FormRequest
             'start' => ['bail', 'required', 'string', 'regex:'.self::START_FORMAT, 'date'],
             'guestName' => ['required', 'string', 'max:100'],
             'guestEmail' => ['bail', 'required', 'string', 'max:254', 'email:rfc'],
+            'guestTopic' => ['bail', 'required', 'string', 'min:1', 'max:100'],
             'guestComment' => ['nullable', 'string', 'max:1000'],
         ];
     }
@@ -45,6 +46,11 @@ final class CreateMeetingRequest extends FormRequest
     public function guestEmail(): string
     {
         return $this->string('guestEmail')->toString();
+    }
+
+    public function guestTopic(): string
+    {
+        return $this->string('guestTopic')->toString();
     }
 
     public function guestComment(): ?string

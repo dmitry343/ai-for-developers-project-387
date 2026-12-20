@@ -8,6 +8,7 @@ use App\Http\Requests\CreateMeetingRequest;
 use App\Http\Resources\MeetingResource;
 use App\Models\Meeting;
 use App\Models\MeetingType;
+use App\Scheduling\GuestDetails;
 use App\Scheduling\MeetingBooking;
 use App\Scheduling\ScheduleRules;
 use Carbon\CarbonImmutable;
@@ -45,9 +46,12 @@ final class MeetingController extends Controller
         $meeting = $booking->book(
             $meetingType,
             $request->start(),
-            $request->guestName(),
-            $request->guestEmail(),
-            $request->guestComment(),
+            new GuestDetails(
+                name: $request->guestName(),
+                email: $request->guestEmail(),
+                topic: $request->guestTopic(),
+                comment: $request->guestComment(),
+            ),
         );
 
         return response()->json(

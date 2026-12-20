@@ -32,6 +32,10 @@ const day = computed(() => {
       <dd class="mb-2 break-words sm:mb-0">{{ meeting.guestName }}</dd>
       <dt class="text-muted">Email</dt>
       <dd class="mb-2 break-all sm:mb-0">{{ meeting.guestEmail }}</dd>
+      <template v-if="meeting.guestTopic">
+        <dt class="text-muted">Тема встречи</dt>
+        <dd class="mb-2 break-words whitespace-pre-line sm:mb-0">{{ meeting.guestTopic }}</dd>
+      </template>
       <template v-if="meeting.guestComment">
         <dt class="text-muted">Комментарий</dt>
         <dd class="break-words whitespace-pre-line">{{ meeting.guestComment }}</dd>

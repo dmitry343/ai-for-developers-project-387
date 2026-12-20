@@ -32,8 +32,8 @@ export default defineConfig({
     ? []
     : [
         {
-          // e2e:prepare recreates database/e2e.sqlite (migrations, demo meeting types) and refuses any other
-          // database. --no-reload keeps DB_DATABASE: otherwise `serve` drops variables not in its passthrough list.
+          // e2e:prepare recreates database/e2e.sqlite (migrations, demo meeting types, a historical meeting without a
+          // topic) and refuses any other database. --no-reload keeps DB_DATABASE: otherwise `serve` drops variables not in its passthrough list.
           command: `php artisan e2e:prepare && php artisan serve --host=127.0.0.1 --port=${backendPort} --no-reload`,
           cwd: backendDir,
           url: `${backendURL}/up`,

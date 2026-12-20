@@ -520,6 +520,7 @@ interface MeetingTypes {
   start: offsetDateTime.fromISO("2026-12-08T10:00:00+03:00"),
   guestName: "Анна Иванова",
   guestEmail: "anna@example.com",
+  guestTopic: "Запуск проекта",
   guestComment: "Хочу обсудить запуск проекта",
 })
 model CreateMeetingRequest {
@@ -538,6 +539,16 @@ model CreateMeetingRequest {
   @maxLength(254)
   @example("anna@example.com")
   guestEmail: string;
+
+  /**
+   * Topic of the meeting, required plain text; trimmed, at least 1 and at most 100 characters after
+   * trimming. Leading and trailing whitespace is allowed and does not count toward the length, so the
+   * limit is expressed as a pattern: OpenAPI cannot measure the trimmed string with `maxLength`.
+   */
+  @minLength(1)
+  @pattern("^\\s*\\S(?:[\\s\\S]{0,98}\\S)?\\s*$")
+  @example("Запуск проекта")
+  guestTopic: string;
 
   /** Optional comment for the owner, plain text with line breaks; empty after trimming means none. */
   @maxLength(1000)
@@ -565,6 +576,7 @@ model MeetingTypeSummary {
   end: offsetDateTime.fromISO("2026-12-08T10:30:00+03:00"),
   guestName: "Анна Иванова",
   guestEmail: "anna@example.com",
+  guestTopic: "Запуск проекта",
   guestComment: "Хочу обсудить запуск проекта",
 })
 model Meeting {
@@ -591,6 +603,10 @@ model Meeting {
   /** Guest email as entered. */
   @example("anna@example.com")
   guestEmail: string;
+
+  /** Topic of the meeting; `null` only for meetings booked before the topic was required. */
+  @example("Запуск проекта")
+  guestTopic: string | null;
 
   /** Guest comment; `null` when there is none. */
   @example("Хочу обсудить запуск проекта")
@@ -620,6 +636,7 @@ interface Meetings {
           start: offsetDateTime.fromISO("2026-12-08T10:00:00+03:00"),
           guestName: "Анна Иванова",
           guestEmail: "anna@example.com",
+          guestTopic: "Запуск проекта",
           guestComment: "Хочу обсудить запуск проекта",
         },
       },
@@ -632,6 +649,7 @@ interface Meetings {
           end: offsetDateTime.fromISO("2026-12-08T10:30:00+03:00"),
           guestName: "Анна Иванова",
           guestEmail: "anna@example.com",
+          guestTopic: "Запуск проекта",
           guestComment: "Хочу обсудить запуск проекта",
         },
       },
@@ -646,6 +664,7 @@ interface Meetings {
           start: offsetDateTime.fromISO("2026-12-08T10:00:00+03:00"),
           guestName: "Анна Иванова",
           guestEmail: "anna@example.com",
+          guestTopic: "Запуск проекта",
         },
       },
       returnType: #{
@@ -663,6 +682,7 @@ interface Meetings {
           start: offsetDateTime.fromISO("2026-12-08T10:00:00+03:00"),
           guestName: "Пётр Смирнов",
           guestEmail: "petr@example.com",
+          guestTopic: "Обсуждение задачи",
         },
       },
       returnType: #{
@@ -683,6 +703,7 @@ interface Meetings {
           start: offsetDateTime.fromISO("2026-12-08T10:00:00+03:00"),
           guestName: "Анна Иванова",
           guestEmail: "anna",
+          guestTopic: "Запуск проекта",
         },
       },
       returnType: #{
@@ -702,12 +723,26 @@ interface Meetings {
   )
   @opExample(
     #{
+      returnType: #{
+        statusCode: 422,
+        body: #{
+          code: ErrorCode.validation_failed,
+          message: "Проверьте введённые данные.",
+          errors: #{ guestTopic: #["Поле «тема встречи» обязательно."] },
+        },
+      },
+    },
+    #{ title: "Invalid topic" }
+  )
+  @opExample(
+    #{
       parameters: #{
         meetingTypeId: "intro",
         body: #{
           start: offsetDateTime.fromISO("2026-12-08T10:00:00+03:00"),
           guestName: "Анна Иванова",
           guestEmail: "anna@example.com",
+          guestTopic: "Запуск проекта",
         },
       },
       returnType: #{
@@ -729,6 +764,7 @@ interface Meetings {
           start: offsetDateTime.fromISO("2026-12-08T10:00:00+03:00"),
           guestName: "Анна Иванова",
           guestEmail: "anna@example.com",
+          guestTopic: "Запуск проекта",
         },
       },
       returnType: #{
@@ -766,6 +802,7 @@ model MeetingList {
       end: offsetDateTime.fromISO("2026-12-08T10:30:00+03:00"),
       guestName: "Анна Иванова",
       guestEmail: "anna@example.com",
+      guestTopic: "Запуск проекта",
       guestComment: "Хочу обсудить запуск проекта",
     }
   ])
@@ -804,6 +841,7 @@ interface UpcomingMeetings {
               end: offsetDateTime.fromISO("2026-12-08T10:30:00+03:00"),
               guestName: "Анна Иванова",
               guestEmail: "anna@example.com",
+              guestTopic: "Запуск проекта",
               guestComment: "Хочу обсудить запуск проекта",
             },
             #{
@@ -813,6 +851,7 @@ interface UpcomingMeetings {
               end: offsetDateTime.fromISO("2026-12-09T15:00:00+03:00"),
               guestName: "Пётр Смирнов",
               guestEmail: "petr@example.com",
+              guestTopic: null,
               guestComment: null,
             }
           ],

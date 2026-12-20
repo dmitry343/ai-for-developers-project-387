@@ -44,6 +44,7 @@ test('a meeting is listed with its type, moments in the owner offset and the gue
         'meeting_type_id' => 'intro',
         'guest_name' => 'Анна Иванова',
         'guest_email' => 'Anna@Example.com',
+        'guest_topic' => 'Запуск проекта',
         'guest_comment' => "Первая строка\nВторая строка",
     ]);
 
@@ -57,10 +58,29 @@ test('a meeting is listed with its type, moments in the owner offset and the gue
                 'end' => '2026-12-08T10:30:00+03:00',
                 'guestName' => 'Анна Иванова',
                 'guestEmail' => 'Anna@Example.com',
+                'guestTopic' => 'Запуск проекта',
                 'guestComment' => "Первая строка\nВторая строка",
             ]],
             'ownerTimeZone' => 'Europe/Moscow',
         ]);
+});
+
+test('a historical meeting without a topic is listed with guestTopic null', function () {
+    $historical = Meeting::factory()->historical()->between('2026-12-08T07:00:00Z', '2026-12-08T07:30:00Z')->createOne([
+        'meeting_type_id' => 'intro',
+        'guest_topic' => null,
+    ]);
+    $new = Meeting::factory()->between('2026-12-08T08:00:00Z', '2026-12-08T08:30:00Z')->createOne([
+        'meeting_type_id' => 'intro',
+        'guest_topic' => 'Запуск проекта',
+    ]);
+
+    getJson('/api/meetings')
+        ->assertOk()
+        ->assertJsonPath('items.0.id', $historical->id)
+        ->assertJsonPath('items.0.guestTopic', null)
+        ->assertJsonPath('items.1.id', $new->id)
+        ->assertJsonPath('items.1.guestTopic', 'Запуск проекта');
 });
 
 test('meetings of every type are listed by start, whatever the order of booking', function () {

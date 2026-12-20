@@ -69,7 +69,12 @@ watch(timeZone, () => {
 
 // Choosing a time swaps the calendar for the guest form; a booked meeting replaces the whole page.
 const phase = ref<'pick' | 'form'>('pick')
-const guest = ref<GuestDetails>({ guestName: '', guestEmail: '', guestComment: '' })
+const guest = ref<GuestDetails>({
+  guestName: '',
+  guestEmail: '',
+  guestTopic: '',
+  guestComment: '',
+})
 const fieldErrors = ref<Partial<Record<keyof GuestDetails, string>>>({})
 const conflict = ref<string | null>(null)
 const submitError = ref<string | null>(null)
@@ -84,7 +89,10 @@ const chooseTime = (slot: number) => {
 }
 
 const isGuestField = (field: string): field is keyof GuestDetails =>
-  field === 'guestName' || field === 'guestEmail' || field === 'guestComment'
+  field === 'guestName' ||
+  field === 'guestEmail' ||
+  field === 'guestTopic' ||
+  field === 'guestComment'
 
 const book = async () => {
   if (selectedStart.value === null || submitting.value) return
@@ -97,6 +105,7 @@ const book = async () => {
         start: new Date(selectedStart.value).toISOString(),
         guestName: guest.value.guestName,
         guestEmail: guest.value.guestEmail,
+        guestTopic: guest.value.guestTopic,
         ...(guest.value.guestComment.trim() ? { guestComment: guest.value.guestComment } : {}),
       },
     })

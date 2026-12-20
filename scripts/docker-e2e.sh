@@ -39,6 +39,9 @@ curl -fsS -o /dev/null "$base/up" || {
 	exit 1
 }
 
+# The same historical meeting without a topic that e2e:prepare seeds in the local e2e stack.
+docker exec "$container" php artisan db:seed --class=E2eHistoricalMeetingSeeder --force --no-interaction >/dev/null
+
 status=0
 (cd "$root/frontend" && E2E_BASE_URL="$base" npx playwright test "$@") || status=$?
 if [ "$status" != 0 ]; then

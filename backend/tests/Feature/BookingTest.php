@@ -9,6 +9,8 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
+use Opis\JsonSchema\Validator;
+use Studio\Gesso\Spec\OpenApiSpecLoader;
 use Symfony\Component\HttpFoundation\Response;
 
 use function Pest\Laravel\getJson;
@@ -39,6 +41,7 @@ function book(string $meetingTypeId, string $start, array $fields = []): TestRes
         'start' => $start,
         'guestName' => 'Анна Иванова',
         'guestEmail' => 'anna@example.com',
+        'guestTopic' => 'Запуск проекта',
         ...$fields,
     ]);
 }
@@ -55,7 +58,10 @@ function free_slots_of(string $meetingTypeId): array
 const SLOT_UNAVAILABLE = ['code' => 'slot_unavailable', 'message' => 'Это время уже недоступно. Выберите другое время.'];
 
 test('a guest books a free slot and gets the meeting with the owner offset', function () {
-    $response = book(meetingTypeId: 'intro', start: '2026-12-07T10:00:00+03:00', fields: ['guestComment' => "Первая строка\nВторая строка"])
+    $response = book(meetingTypeId: 'intro', start: '2026-12-07T10:00:00+03:00', fields: [
+        'guestTopic' => 'Запуск проекта',
+        'guestComment' => "Первая строка\nВторая строка",
+    ])
         ->assertCreated();
 
     $response->assertJson([
@@ -64,9 +70,69 @@ test('a guest books a free slot and gets the meeting with the owner offset', fun
         'end' => '2026-12-07T10:30:00+03:00',
         'guestName' => 'Анна Иванова',
         'guestEmail' => 'anna@example.com',
+        'guestTopic' => 'Запуск проекта',
         'guestComment' => "Первая строка\nВторая строка",
     ]);
     expect($response->json('id'))->toBeString()->toHaveLength(26);
+});
+
+test('the topic is required and may be from 1 to 100 characters', function (string $topic) {
+    book(meetingTypeId: 'intro', start: '2026-12-07T10:00:00+03:00', fields: ['guestTopic' => $topic])
+        ->assertCreated()
+        ->assertJsonPath('guestTopic', $topic);
+})->with([
+    'one character' => 'Я',
+    '100 characters' => str_repeat('я', times: 100),
+]);
+
+test('the topic length is checked after trimming, so surrounding spaces do not count', function () {
+    $topic = str_repeat('я', times: 100);
+
+    book(meetingTypeId: 'intro', start: '2026-12-07T10:00:00+03:00', fields: ['guestTopic' => "  {$topic} \n"])
+        ->assertCreated()
+        ->assertJsonPath('guestTopic', $topic);
+});
+
+test('the contract allows a topic of 1 to 100 characters after trimming and rejects longer or blank ones', function (string $topic, bool $valid) {
+    /** @var stdClass $contract */
+    $contract = json_decode(
+        json_encode(OpenApiSpecLoader::load('openapi'), JSON_THROW_ON_ERROR),
+        flags: JSON_THROW_ON_ERROR,
+    );
+    $schema = (object) [
+        '$schema' => 'https://json-schema.org/draft/2020-12/schema',
+        '$ref' => '#/components/schemas/CreateMeetingRequest',
+        'components' => $contract->components,
+    ];
+
+    $error = (new Validator)->validate((object) [
+        'start' => '2026-12-07T10:00:00+03:00',
+        'guestName' => 'Анна Иванова',
+        'guestEmail' => 'anna@example.com',
+        'guestTopic' => $topic,
+    ], $schema)->error();
+
+    expect($error === null)->toBe($valid);
+})->with([
+    'one character' => ['Я', true],
+    '100 characters' => [str_repeat('я', times: 100), true],
+    '100 characters with surrounding spaces and line breaks' => ['  '.str_repeat('я', times: 100)." \n", true],
+    '100 characters outside BMP' => [str_repeat('😀', times: 100), true],
+    'blank' => ['   ', false],
+    'spaces and line breaks only' => [" \n\t ", false],
+    '101 characters' => [str_repeat('я', times: 101), false],
+    '101 characters with surrounding spaces' => ['  '.str_repeat('я', times: 101).'  ', false],
+    '101 characters outside BMP' => [str_repeat('😀', times: 101), false],
+]);
+
+test('the comment is optional and empty after trimming means none', function () {
+    book(meetingTypeId: 'intro', start: '2026-12-07T10:00:00+03:00')
+        ->assertCreated()
+        ->assertJsonPath('guestComment', null);
+
+    book(meetingTypeId: 'intro', start: '2026-12-07T11:00:00+03:00', fields: ['guestComment' => "  \n\t "])
+        ->assertCreated()
+        ->assertJsonPath('guestComment', null);
 });
 
 test('the start may come with any offset', function () {
@@ -80,11 +146,13 @@ test('fields are trimmed, an empty comment is none, the email is kept as entered
     book(meetingTypeId: 'intro', start: '2026-12-07T10:00:00+03:00', fields: [
         'guestName' => '  Анна  ',
         'guestEmail' => ' Anna.Ivanova+Call@Example.COM ',
+        'guestTopic' => "  Запуск проекта \n",
         'guestComment' => "  \n ",
     ])
         ->assertCreated()
         ->assertJsonPath('guestName', 'Анна')
         ->assertJsonPath('guestEmail', 'Anna.Ivanova+Call@Example.COM')
+        ->assertJsonPath('guestTopic', 'Запуск проекта')
         ->assertJsonPath('guestComment', null);
 });
 
@@ -153,6 +221,22 @@ test('booking an unknown meeting type answers 404 not_found', function () {
         ->assertExactJson(['code' => 'not_found', 'message' => 'Ресурс не найден.']);
 });
 
+test('a booking without guestTopic answers 422 validation_failed', function () {
+    current_test()->withoutRequestValidation();
+
+    postJson('/api/meeting-types/intro/meetings', [
+        'start' => '2026-12-07T10:00:00+03:00',
+        'guestName' => 'Анна Иванова',
+        'guestEmail' => 'anna@example.com',
+    ])
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'validation_failed')
+        ->assertJsonPath('message', 'Проверьте введённые данные.')
+        ->assertJsonPath('errors.guestTopic', ['Поле «тема встречи» обязательно.']);
+
+    expect(Meeting::query()->count())->toBe(0);
+});
+
 test('invalid fields answer 422 validation_failed with Russian messages per field', function (array $fields, string $field, string $message) {
     current_test()->withoutRequestValidation();
 
@@ -173,6 +257,12 @@ test('invalid fields answer 422 validation_failed with Russian messages per fiel
     'no email' => [['guestEmail' => ''], 'guestEmail', 'Поле «email» обязательно.'],
     'not an email' => [['guestEmail' => 'anna'], 'guestEmail', 'Поле «email» должно быть корректным адресом электронной почты.'],
     'too long email' => [['guestEmail' => str_repeat('a', times: 243).'@example.com'], 'guestEmail', 'Поле «email» должно содержать не больше 254 символов.'],
+    'no topic' => [['guestTopic' => null], 'guestTopic', 'Поле «тема встречи» обязательно.'],
+    'empty topic' => [['guestTopic' => ''], 'guestTopic', 'Поле «тема встречи» обязательно.'],
+    'blank topic' => [['guestTopic' => '   '], 'guestTopic', 'Поле «тема встречи» обязательно.'],
+    'topic of spaces and line breaks' => [['guestTopic' => "  \n\t "], 'guestTopic', 'Поле «тема встречи» обязательно.'],
+    'too long topic' => [['guestTopic' => str_repeat('я', times: 101)], 'guestTopic', 'Поле «тема встречи» должно содержать не больше 100 символов.'],
+    'too long topic after trimming' => [['guestTopic' => '  '.str_repeat('я', times: 101).'  '], 'guestTopic', 'Поле «тема встречи» должно содержать не больше 100 символов.'],
     'too long comment' => [['guestComment' => str_repeat('я', times: 1001)], 'guestComment', 'Поле «комментарий» должно содержать не больше 1000 символов.'],
 ]);
 
@@ -180,6 +270,7 @@ test('the longest values are accepted', function () {
     book(meetingTypeId: 'intro', start: '2026-12-07T10:00:00+03:00', fields: [
         'guestName' => str_repeat('я', times: 100),
         'guestEmail' => str_repeat('a', times: 242).'@example.com',
+        'guestTopic' => str_repeat('я', times: 100),
         'guestComment' => str_repeat('я', times: 1000),
     ])->assertCreated();
 });

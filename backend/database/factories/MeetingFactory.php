@@ -29,8 +29,17 @@ class MeetingFactory extends Factory
             'ends_at' => $start->addMinutes(30),
             'guest_name' => fake()->name(),
             'guest_email' => fake()->safeEmail(),
+            'guest_topic' => fake()->words(3, true),
             'guest_comment' => fake()->optional()->sentence(),
         ];
+    }
+
+    /**
+     * A meeting booked before the topic was required: it has no topic (`guestTopic: null`).
+     */
+    public function historical(): static
+    {
+        return $this->state(['guest_topic' => null]);
     }
 
     /**

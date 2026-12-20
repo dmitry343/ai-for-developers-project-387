@@ -33,7 +33,7 @@ $request = Request::create(
     method: 'POST',
     server: ['CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json'],
     content: json_encode(
-        ['start' => $start, 'guestName' => $guestName, 'guestEmail' => 'guest@example.com'],
+        ['start' => $start, 'guestName' => $guestName, 'guestEmail' => 'guest@example.com', 'guestTopic' => 'Обсуждение задачи'],
         JSON_THROW_ON_ERROR,
     ),
 );

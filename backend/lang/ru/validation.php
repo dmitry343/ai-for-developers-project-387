@@ -38,6 +38,7 @@ return [
         'start' => 'время начала',
         'guestName' => 'имя',
         'guestEmail' => 'email',
+        'guestTopic' => 'тема встречи',
         'guestComment' => 'комментарий',
         'id' => 'идентификатор',
         'name' => 'название',
