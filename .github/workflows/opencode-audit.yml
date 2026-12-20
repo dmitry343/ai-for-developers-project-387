@@ -34,8 +34,6 @@ defaults:
 env:
   # Not `inputs.demo` alone: a scheduled run has no inputs.
   DEMO: ${{ github.event_name == 'workflow_dispatch' && inputs.demo && 'true' || 'false' }}
-  ARTIFACT_REPORT: lighthouse-report-${{ github.run_id }}-${{ github.run_attempt }}
-  ARTIFACT_AUDIT: opencode-audit-${{ github.run_id }}-${{ github.run_attempt }}
 
 jobs:
   audit:
@@ -46,8 +44,15 @@ jobs:
       contents: read
       # Only for the list of open issues: the agent compares its findings with them.
       issues: read
+    # The attempt that ran the audit names the artifacts. "Re-run failed jobs" repeats only `publish` in a new attempt
+    # and keeps these outputs, so it still finds the artifacts of the audit.
+    outputs:
+      report-artifact: ${{ env.ARTIFACT_REPORT }}
+      audit-artifact: ${{ env.ARTIFACT_AUDIT }}
     env:
       APP_URL: ${{ vars.APP_URL }}
+      ARTIFACT_REPORT: lighthouse-report-${{ github.run_id }}-${{ github.run_attempt }}
+      ARTIFACT_AUDIT: opencode-audit-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Setup Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -322,6 +327,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      ARTIFACT_REPORT: ${{ needs.audit.outputs.report-artifact }}
+      ARTIFACT_AUDIT: ${{ needs.audit.outputs.audit-artifact }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -420,6 +427,7 @@ jobs:
         if: failure()
         run: |
           if [ -f "$RUNNER_TEMP/explained" ]; then exit 0; fi
+          # shellcheck disable=SC2016 # Backticks are Markdown.
           {
             echo '### ❌ Публикация не завершена'
             echo

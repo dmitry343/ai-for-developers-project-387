@@ -294,6 +294,10 @@ test('the workflow keeps its rights and limits', () => {
   assert.match(audit, /permissions:\n {6}contents: read\n {6}issues: read\n/)
   assert.match(publish, /permissions:\n {6}contents: read\n {6}issues: write\n/)
   assert.doesNotMatch(publish, /OPENCODE_API_KEY/)
+  // "Re-run failed jobs" repeats `publish` in a new attempt: the names of the artifacts come from the audit attempt.
+  assert.doesNotMatch(publish, /run_attempt/)
+  assert.match(publish, /ARTIFACT_AUDIT: \$\{\{ needs\.audit\.outputs\.audit-artifact \}\}/)
+  assert.match(audit, /outputs:\n {6}report-artifact: \$\{\{ env\.ARTIFACT_REPORT \}\}\n {6}audit-artifact: \$\{\{ env\.ARTIFACT_AUDIT \}\}/)
   assert.match(code, /vars\.APP_URL/)
 
   // The agent gets the model key and nothing else; its tools only read.
