@@ -29,8 +29,8 @@ jobs:
       github.event.pull_request.user.type == 'User' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    # 10 minutes of waiting for CI and 15 minutes of the agent, plus the setup.
-    timeout-minutes: 35
+    # 10 minutes of waiting for CI and 25 minutes of the agent, plus the setup.
+    timeout-minutes: 45
     # A new push makes the running review of the same pull request obsolete. The group differs from opencode.yml:
     # a review must not cancel or delay `/oc`.
     concurrency:
@@ -97,13 +97,18 @@ jobs:
           fi
 
           # Comments of outsiders are left out: anyone can write them, and the approval of a person is needed here.
+          # `gh pr view` has no comments on diff lines: they come from the API.
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/comments?per_page=100" > "$work/line-comments.json"
           gh pr view "$NUMBER" \
             --json number,title,url,body,author,isDraft,baseRefName,headRefName,commits,closingIssuesReferences,comments,reviews |
-            jq '
-              def trusted: (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR")) or .author.login == "github-actions";
+            jq --slurpfile pages "$work/line-comments.json" '
+              def member: IN("OWNER", "MEMBER", "COLLABORATOR");
+              def trusted: (.authorAssociation | member) or .author.login == "github-actions";
               .comments |= [.[] | select(trusted) | {author: .author.login, createdAt, url, body}]
               | .reviews |= [.[] | select(trusted) | {author: .author.login, state, submittedAt, body}]
               | .commits |= [.[] | {oid, messageHeadline, messageBody, authors: [.authors[].name]}]
+              | .lineComments = [$pages[0] | add // [] | .[] | select(.author_association | member)
+                  | {author: .user.login, created_at, url: .html_url, path, line: (.line // .original_line), body}]
             ' > "$work/pull.json"
 
           # The request, the spec and the tickets: issues mentioned by the pull request, then by those issues.
@@ -153,8 +158,9 @@ jobs:
           deadline=$((SECONDS + 600))
           while :; do
             gh api --paginate --slurp "$commit/check-runs?per_page=100" |
-              jq --arg own "/runs/$GITHUB_RUN_ID/" '
-                [.[].check_runs[] | select((.details_url // "") | contains($own) | not)
+              jq '
+                # Without this job and its earlier runs on the same commit: a failed review is not a failed CI.
+                [.[].check_runs[] | select((.app.slug == "github-actions" and .name == "review") | not)
                   | {id, name, app: .app.slug, status, conclusion, url: .details_url}]
               ' > "$work/checks.json"
             pending="$(jq 'map(select(.status != "completed")) | length' "$work/checks.json")"
@@ -240,7 +246,7 @@ jobs:
           work="$RUNNER_TEMP/opencode"
           status=0
           # Every run is a new session on a new runner. Shorter than the job timeout: an interrupted run still reports.
-          timeout --kill-after=30s 15m \
+          timeout --kill-after=30s 25m \
             opencode run --standalone --auto --archived --format json --model opencode/deepseek-v4.1-flash \
             --title "Review #$NUMBER" \
             < "$work/prompt.md" > "$work/events.ndjson" 2> "$work/stderr.log" || status=$?
