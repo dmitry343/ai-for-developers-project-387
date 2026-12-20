@@ -92,11 +92,13 @@ jobs:
           if [ ! -s results.json ]; then echo '{}' > results.json; fi
           jq --arg outcome "$OUTCOME" --slurpfile report results.json '
             [$report[0] | .. | objects | select(has("retry") and has("attachments")) | select(.status != "skipped")] as $runs
+            | ([$runs[] | select(any(.attachments[]; .name == "trace"))] | length) as $traced
             | . + {
-                result: $outcome,
+                # Passed tests without traces are a failed check: the artifact must not call it a success.
+                result: (if $outcome == "success" and ($traced == 0 or $traced != ($runs | length)) then "failure" else $outcome end),
                 tests: ($report[0].stats // {} | {passed: .expected, failed: .unexpected, flaky, skipped}),
                 test_runs: ($runs | length),
-                test_runs_with_trace: ([$runs[] | select(any(.attachments[]; .name == "trace"))] | length)
+                test_runs_with_trace: $traced
               }
           ' verification.json > verification.tmp
           mv verification.tmp verification.json
