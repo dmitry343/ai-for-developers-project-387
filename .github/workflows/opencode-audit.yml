@@ -446,18 +446,6 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Report a failed publication
-        if: failure()
-        run: |
-          if [ -f "$RUNNER_TEMP/explained" ]; then exit 0; fi
-          # shellcheck disable=SC2016 # Backticks are Markdown.
-          {
-            echo '### ❌ Публикация не завершена'
-            echo
-            echo 'Сбой при работе с Issues, подробности — в логе задания. Часть issues могла быть создана: проверьте метку `audit:lighthouse`.'
-            echo 'Повторный запуск не создаст дублей уже созданных issues.'
-          } >> "$GITHUB_STEP_SUMMARY"
-
       # One issue holds the output of the last run; its body is replaced, so a run never adds a comment.
       - name: Publish the report issue
         if: ${{ !cancelled() }}
@@ -492,3 +480,17 @@ jobs:
             number="${url##*/}"
           fi
           echo "Отчёт запуска записан в issue #$number." >> "$GITHUB_STEP_SUMMARY"
+
+      # Last, so that a failure of the report issue is reported too. Only after a complete audit: in a dependent job
+      # `failure()` is also true when `audit` has failed, and that failure is already reported by `audit`.
+      - name: Report a failed publication
+        if: ${{ failure() && env.AUDIT_OK == 'true' }}
+        run: |
+          if [ -f "$RUNNER_TEMP/explained" ]; then exit 0; fi
+          # shellcheck disable=SC2016 # Backticks are Markdown.
+          {
+            echo '### ❌ Публикация не завершена'
+            echo
+            echo 'Сбой при работе с Issues, подробности — в логе задания. Часть issues могла быть создана: проверьте метку `audit:lighthouse`.'
+            echo 'Issue-отчёт (`audit:report`) мог не обновиться. Повторный запуск не создаст дублей уже созданных issues.'
+          } >> "$GITHUB_STEP_SUMMARY"

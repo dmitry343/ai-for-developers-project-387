@@ -362,6 +362,9 @@ test('the workflow keeps its rights and limits', () => {
   assert.match(publish, /- name: Publish the report issue\n {8}if: \$\{\{ !cancelled\(\) \}\}/)
   assert.match(publish, /gh issue edit "\$number" --body-file/)
   assert.doesNotMatch(code, /gh (issue|pr) comment/)
+  // The failure of the publication is reported last and only after a complete audit.
+  assert.match(publish, /- name: Report a failed publication\n {8}if: \$\{\{ failure\(\) && env\.AUDIT_OK == 'true' \}\}\n[\s\S]*$/)
+  assert.ok(publish.indexOf('Report a failed publication') > publish.indexOf('Publish the report issue'))
   // "Re-run failed jobs" repeats `publish` in a new attempt: the names of the artifacts come from the audit attempt.
   assert.doesNotMatch(publish, /run_attempt/)
   assert.match(publish, /ARTIFACT_AUDIT: \$\{\{ needs\.audit\.outputs\.audit-artifact \}\}/)
