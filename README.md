@@ -629,6 +629,28 @@ Lighthouse, имя артефакта), разбор агента и реком�
    с причиной «приложение недоступно».
    Верните прежнее значение и закройте учебный issue.
 
+**Результаты ручных запусков 21.12.2026.** Три запуска `workflow_dispatch` на `main` (`bb03169`) по адресу
+`https://calendar-calls-p7xv.onrender.com`, все зелёные (задания `audit` и `publish`, попытка 1). Артефакты хранятся
+30 дней, до 20.01.2027.
+
+| Запуск | Учебный отчёт | Оценки (Perf / A11y / BP / SEO / Agentic) | Артефакты | Итог |
+| --- | --- | --- | --- | --- |
+| [50752930707](https://github.com/dmitry343/ai-for-developers-project-387/actions/runs/50752930707) | нет | 87 / 100 / 100 / 91 / 50 | [`lighthouse-report-50752930707-1`](https://github.com/dmitry343/ai-for-developers-project-387/actions/runs/50752930707/artifacts/17417121845), [`opencode-audit-50752930707-1`](https://github.com/dmitry343/ai-for-developers-project-387/actions/runs/50752930707/artifacts/17417167523) | агент не признал находками 8 непройденных проверок и объяснил почему, issues не создано; создан issue-отчёт [#17](https://github.com/dmitry343/ai-for-developers-project-387/issues/17) «новых находок нет» |
+| [50754292933](https://github.com/dmitry343/ai-for-developers-project-387/actions/runs/50754292933) | да | 86 / 100 / 100 / 91 / 50 | [`lighthouse-report-50754292933-1`](https://github.com/dmitry343/ai-for-developers-project-387/actions/runs/50754292933/artifacts/17417432817), [`opencode-audit-50754292933-1`](https://github.com/dmitry343/ai-for-developers-project-387/actions/runs/50754292933/artifacts/17416844760) | созданы находки [#18](https://github.com/dmitry343/ai-for-developers-project-387/issues/18) `meta-description`, [#19](https://github.com/dmitry343/ai-for-developers-project-387/issues/19) `total-blocking-time`, [#20](https://github.com/dmitry343/ai-for-developers-project-387/issues/20) `unused-javascript` и учебный [#21](https://github.com/dmitry343/ai-for-developers-project-387/issues/21) `opencode-audit-training`; текст #17 заменён |
+| [50755576829](https://github.com/dmitry343/ai-for-developers-project-387/actions/runs/50755576829) | да | 99 / 100 / 100 / 91 / 50 | [`lighthouse-report-50755576829-1`](https://github.com/dmitry343/ai-for-developers-project-387/actions/runs/50755576829/artifacts/17417954063), [`opencode-audit-50755576829-1`](https://github.com/dmitry343/ai-for-developers-project-387/actions/runs/50755576829/artifacts/17417653317) | новых issues нет: `unused-javascript` → #20, `meta-description` → #18, `opencode-audit-training` → #21 пропущены как «уже есть открытый issue»; текст #17 заменён, итог «новых находок нет» |
+
+- **Дедупликация подтверждена.** Повторный учебный запуск не создал ни одного issue: все три предложенные агентом находки
+  совпали по маркеру с открытыми #18, #20, #21 и попали в «Пропущенные находки» отчёта. Учебный issue с меткой `audit:demo`
+  один (#21), issue-отчёт с меткой `audit:report` один (#17). У #17–21 нет комментариев; текст #17 заменялся тремя
+  запусками (три правки 07:42, 07:52 и 07:59 UTC).
+- `total-blocking-time` в третьем запуске прошла (Performance 99), поэтому #19 в нём не упоминается: оценки
+  производительности колеблются от запуска к запуску, как и предупреждает раздел выше.
+- Решения агента недетерминированы: в первом запуске он отнёс `meta-description`, `unused-javascript` и `total-blocking-time`
+  к допустимым (ADR-0004, симуляция CPU), во втором по тем же проверкам завёл issues #18–20. Дубли это не порождает: проверку
+  дублей делает workflow по маркеру, а не агент.
+- Шаг 4 (недоступный `APP_URL`) вручную не запускался; отказ при недоступном приложении проверяется тестом в
+  `mise run check:opencode`.
+
 ### Разработка: SPA и прокси `/api`
 
 Фронтенд — SPA (`ssr: false`, [ADR-0004](docs/adr/0004-spa-frontend-single-frankenphp-process.md)):
