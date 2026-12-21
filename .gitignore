@@ -8,3 +8,8 @@
 
 # Personal Claude Code settings; the shared .claude/settings.json is committed.
 .claude/settings.local.json
+
+# Reports of the Lighthouse audit (.github/workflows/opencode-audit.yml) and local Lighthouse runs: artifacts, not code.
+.opencode-audit/
+*.report.json
+*.report.html
